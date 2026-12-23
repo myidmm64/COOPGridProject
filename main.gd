@@ -136,6 +136,7 @@ func action_remote(action:int,aim:Vector2,move:Vector2):
         input_by_id[id]=[move.limit_length(),aim.normalized(),old[2]|action]
 
 func begin_run(index):
+    pilots.clear()
     if net:
         net.refuse_new_connections=true
     input_by_id.clear()
@@ -273,6 +274,8 @@ func _physics_process(dt):
         vote_armed=raid.timer<=22-Raid.VOTE_LOCK and released_for>=.32
     sound.select_score(chosen if screen=="title" else raid.stage)
     anim+=dt
+    if freeze<=0 and (net or not (confirm_leave or help)):
+        advance_flight(dt)
     shake=maxf(0,shake-15*dt)
     queue_redraw()
     if connecting:

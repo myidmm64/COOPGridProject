@@ -73,7 +73,7 @@ func start(n):
         p.merge({"damage":0,"energy":0.0,"pos":SPAWN[i],"slot":i,"hp":life,"max":life,"aim":Vector2.RIGHT,
             "cd":[0.0,0.0,0.0,0.0],"roll":0.0,"roll_dir":Vector2.ZERO,
             "inv":0.0,"flash":0.0,"swing":0.0,
-            "cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
+            "cast":0.0,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
             "vote":-1,"won":-1},true)
         i += 1
 
@@ -187,6 +187,7 @@ func hurt(p, amount):
         p.barrage=0
         p.moving=false
         p.swing=0
+        p.cast=0
         p.roll=0
 
 func launch(pos, velocity, owner, power, kind, life=1.55):
@@ -265,7 +266,7 @@ func player_step(id,p,cmd,dt):
         return
     for i in 4:
         p.cd[i]=maxf(0,p.cd[i]-dt)
-    for key in ["inv","flash","roll","swing","volley"]:
+    for key in ["inv","flash","roll","swing","volley","cast"]:
         p[key]=maxf(0,p[key]-dt)
     var move=cmd[0]
     var keys=cmd[2]
@@ -286,8 +287,10 @@ func player_step(id,p,cmd,dt):
         p.volley=.075
         launch(p.pos,(boss.pos-p.pos).normalized()*460,id,21*(1+.4*count_item(p,11)),"star")
     if keys&2 and p.cd[1]<=0:
+        p.cast=.34
         counter(p)
     if keys&8 and p.cd[3]<=0:
+        p.cast=.5
         special(id,p)
     if keys&16 and p.energy>=100:
         ultimate(p)

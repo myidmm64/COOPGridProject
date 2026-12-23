@@ -15,6 +15,7 @@ var axe
 var image:Image
 var random=RandomNumberGenerator.new()
 var heroes=[]
+var rigs=[]
 var clips=[]
 var enemies=[]
 var grounds=[]
@@ -569,6 +570,15 @@ func build():
         if strips.has("idle"):
             heroes[i][0]=strips.idle[0]
         weapon.append(asset(stem+"_weapon",make_weapon(i)))
+        var sheet=load("res://sprites/"+stem+"_rig.png")
+        var pieces=[]
+        for n in 9:
+            var part=AtlasTexture.new()
+            part.atlas=sheet
+            part.region=Rect2(n*52,0,52,48)
+            part.filter_clip=true
+            pieces.append(part)
+        rigs.append(pieces)
     axe=asset("axe",make_axe())
     for k in 4:
         enemies.append(asset(["guardian","lune","seola","orr"][k],boss_sprite(k)))

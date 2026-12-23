@@ -108,52 +108,36 @@ func sprite(tex,pos,scale_factor=1.0,flip=false,tint=Color.WHITE,rotation_angle=
     draw_texture(tex,-tex.get_size()*.5,tint)
     layer(factor)
 
-func character(role,pos,zoom,aim,walk=false,swing=0.0,flash=0.0,roll=0.0):
-    var frame=0
-    if walk:
-        frame=2
-    var dir=-1 if aim.x<0 else 1
-    var bob=sin(anim*3+role)*.8
-    var offset=Vector2(0,bob*zoom)
-    var tilt=dir*(.39 if roll>0 else .12 if walk else 0)+dir*swing*.75
-    var shade=Color(1.4,1.24,1.17) if flash>.04 else Color.WHITE
-    var pose=art.heroes[role][frame]
-    var strips=art.clips[role]
-    var action="walk" if walk else "idle"
-    if swing>0 and strips.has("attack"):
-        action="attack"
-    if flash>0 and strips.has("hurt"):
-        action="hurt"
-    if roll<=0 and strips.has(action):
-        var frames=strips[action]
-        var index=int(anim*(10 if walk else 6))%frames.size()
-        if action=="attack" or action=="hurt":
-            var progress=1.0-(swing/.17 if action=="attack" else flash/.22)
-            index=clampi(int(progress*frames.size()),0,frames.size()-1)
-            # Authored attack and hurt poses already contain the weapon.
-            var shift=Vector2.ZERO
-            if frames.size()==1:
-                shift=aim.normalized()*sin(PI*clampf(progress,0,1))*zoom*(5 if action=="attack" else -3)
-            sprite(frames[index],pos+shift-Vector2(0,9*zoom),zoom,dir<0,shade)
-            return
-        pose=frames[index]
-        offset=Vector2.ZERO
-        tilt=dir*swing*.75
-    if art.armed[role] and not strips.has(action):
-        var turn=dir*(.38 if roll>0 else .13 if walk else .022*sin(anim*3+role))
-        sprite(pose,pos+offset-Vector2(0,9*zoom),zoom,dir<0,shade,turn)
+const Flight=preload("res://flight.gd")
+var pilots={}
+var slump=0.
+var dial_angle=0.
+var axe_angle=0.
+var boss_phase=0.
+var preview=Flight.new()
+
+func advance_flight(dt):
+    if raid.phase not in ["battle","clear"]:
+        pilots.clear()
+        slump=0.
         return
-    var angle=aim.angle()
-    if swing>0:
-        angle+=dir*lerpf(1.0,-1.25,swing/.17)
-    else:
-        angle+=dir*(.15 if role==0 else -.38)
-    var weapon_pos=pos+Vector2.from_angle(angle)*(20*zoom)+offset-Vector2(0,9*zoom)
-    if aim.y<-.25:
-        sprite(art.weapon[role],weapon_pos,zoom,false,MILK,angle)
-    sprite(pose,pos+offset-Vector2(0,9*zoom),zoom,dir<0,shade,tilt)
-    if aim.y>=-.25 and roll<=0:
-        sprite(art.weapon[role],weapon_pos,zoom,false,Color.WHITE,angle)
+    slump=lerpf(slump,float(raid.boss.mode=="groggy"),1-exp(-dt*11.))
+    boss_phase+=dt*(1.-.83*slump)
+    dial_angle+=dt*(.66+.32*cos(boss_phase*TAU*4))*(1.-slump)
+    var arc=raid.boss.dir.angle()-.85
+    if raid.boss.mode in ["cleave","return"]:
+        arc+=-.53+2.76*pow(1-raid.boss.time/raid.boss.length,4)
+    axe_angle=lerp_angle(axe_angle,arc,1-exp(-dt*28))
+    for id in raid.party:
+        if not pilots.has(id):
+            var actor=Flight.new()
+            actor.phase=raid.party[id].slot*1.73
+            actor.last=raid.party[id].pos
+            pilots[id]=actor
+        pilots[id].advance(raid.party[id],dt,raid.phase=="clear")
+
+func character(role,pos,zoom,aim):
+    preview.draw_pose(self,role,pos,zoom,aim,anim*3+role)
 
 func rainfall(limit=307):
     for i in 65:
@@ -222,7 +206,7 @@ func title_screen():
         if active:
             spark(Vector2(x+78,241),GOLD,3)
         text_at(x+8,234,"0"+str(i+1),col,10)
-        sprite(art.heroes[i][0],Vector2(x+45,256+int(active)*round(sin(anim*5))),1.0)
+        sprite(art.rigs[i][8],Vector2(x+45,256+int(active)*round(sin(anim*5))),1.0)
         center(x+44,279,Raid.ROLES[i],MILK if active else PALE)
         buttons.append([rect,"role"+str(i)])
     panel(397,12,228,287,Color("17172bf8"),LINE)
@@ -484,8 +468,6 @@ func boss_art():
     var rot=sin(anim*3)*.014
     var offset=Vector2(0,-13+sin(anim*4)*2)
     if b.mode=="groggy":
-        rot=.29
-        offset.y=1
         for k in 3:
             spark(pos+Vector2(cos(anim*4+k*2.1)*18,-43+sin(anim*4+k*2.1)*4),GOLD,3)
     if b.mode=="blue":
@@ -495,20 +477,14 @@ func boss_art():
     if b.mode=="leap":
         var t=1-b.time/b.length
         pos-=Vector2(0,sin(t*PI)*70)
-    var arc=angle-.85
-    if b.mode in ["cleave","return"]:
-        arc=angle-1.38+2.76*pow(1-b.time/b.length,4)
     if raid.stage==0:
-        sprite(art.axe,pos+Vector2.from_angle(arc)*40+jolt,1,false,Color.WHITE,arc)
+        sprite(art.axe,pos+Vector2.from_angle(axe_angle)*40+jolt,1,false,Color.WHITE,axe_angle)
     if raid.stage==1:
         offset.y+=sin(anim*6)*6
         scale_factor+=sin(anim*7)*.035
         for j in 8:
             spark(pos+Vector2.from_angle(anim+j*PI/4)*56,PINK,2)
-    if raid.stage==3:
-        rot=anim*.46 if b.mode!="groggy" else rot
-    if b.mode=="groggy":
-        color=Color(.82,.78,1)
+    color=color.lerp(Color(.82,.78,1),slump)
     var wind=clampf(1-b.time/maxf(.01,b.length),0,1)
     var attack=0.0 if b.mode in ["groggy","rest","break","core"] else sin(wind*PI)
     var pulse=sin(anim*3)
@@ -525,13 +501,14 @@ func boss_art():
             offset.y-=abs(sin(anim*2.4))*6
             stretch=Vector2(1+.11*attack,1-.14*attack)
         3:
-            rot=snappedf(anim*2,.5)*.33+sin(anim*4)*.025
+            rot=dial_angle
             for i in 12:
                 spark(pos+offset+Vector2.from_angle(i*TAU/12)*62,GOLD,3 if int(anim*4)%12==i else 1)
-    if b.mode=="groggy":
-        stretch=Vector2(1.06,.83)
-        rot=.23
-    if b.dir.x<0:
+    stretch=stretch.lerp(Vector2(1.06,.83),slump)
+    offset.y=lerpf(offset.y,1.,slump)
+    if raid.stage!=3:
+        rot=lerp_angle(rot,.23,slump)
+    if b.dir.x<0 and raid.stage in [0,2]:
         stretch.x*=-1
     var enemy=art.enemies[raid.stage]
     draw_set_transform((pos+offset+jolt)*factor,rot,stretch*scale_factor*factor)
@@ -547,7 +524,8 @@ func combatants():
         if p.hp<=0:
             draw_circle(at,Raid.RESCUE_RANGE,Color("21454266"))
             draw_arc(at,Raid.RESCUE_RANGE,0,TAU,48,GREEN,2)
-            sprite(art.heroes[p.role][0],at-Vector2(0,10+sin(anim*4)*3),1,false,Color(.8,.95,1,.59))
+            var ghost=pilots.get(id,preview)
+            ghost.draw_pose(self,p.role,at-Vector2(0,23),1.5,p.aim,ghost.phase)
             spark(at-Vector2(0,36),MILK,5)
             center(at.x,at.y+12,"구조 "+str(int(100*p.down/Raid.RESCUE_TIME))+"%",GREEN)
             bar(at.x-24,at.y+30,48,5,p.down/Raid.RESCUE_TIME,GREEN)
@@ -558,12 +536,9 @@ func combatants():
         if id==me:
             draw_arc(at,16,0,TAU,28,GREEN,1)
             draw_line(at+p.aim*17,at+p.aim*22,MILK,2)
-        if p.roll>0:
-            for i in range(3,0,-1):
-                sprite(art.heroes[p.role][1],at-Vector2(0,37)-p.roll_dir*i*12,1.5,p.aim.x<0,Color(c,.48-i*.1),.26*p.roll_dir.x)
-                draw_line(at+Vector2(0,i*4),at-p.roll_dir*(i*17)+Vector2(0,i*4),Color(c,.6),2)
-        var wave=anim*3.35+p.slot*1.73
-        var draw_y=at.y-23+3.5*sin(wave)
+        var pilot=pilots.get(id,preview)
+        var wave=pilot.phase
+        var draw_y=at.y-23
         var hover=Vector2(at.x,draw_y)
         draw_set_transform((at+Vector2(0,4))*factor,0,Vector2(1,.31)*factor)
         draw_arc(Vector2.ZERO,15+2*sin(wave),0,TAU,24,Color(c,.75),2)
@@ -571,12 +546,12 @@ func combatants():
         for j in 4:
             var t=fposmod(anim*.88+j*.25,1.)
             spark(at+Vector2(16*cos(wave+j*4),4-t*23),Color(c,.65*(1-t)),1.5)
-        character(p.role,hover,1.5,p.aim,p.moving,p.swing,p.flash,p.roll)
-        if p.swing>0 and p.role==0:
+        pilot.draw_pose(self,p.role,hover,1.5,p.aim,wave,Color.WHITE,true)
+        if pilot.thrust>.01 and p.role==0:
             var a=p.aim.angle()
             for j in 3:
                 var side=-1 if j==1 else 1
-                draw_arc(hover+p.aim.orthogonal()*side*6,39+j*5,a-1.12+side*.32,a+1.12+side*.32,20,Color([MILK,c,BLUE][j],p.swing*5),3-j*.75)
+                draw_arc(hover+p.aim.orthogonal()*side*6,39+j*5,a-1.12+side*.32,a+1.12+side*.32,20,Color([MILK,c,BLUE][j],pilot.thrust*.88),3-j*.75)
         bar(at.x-15,at.y+15,30,4,float(p.hp)/p.max,c)
         if raid.party.size()>1:
             var w=63 if id<0 else 24
@@ -716,7 +691,7 @@ func party_hud():
     var c=CLASS[p.role]
     var bg=Color("18192ef7")
     panel(7,304,161,53,bg,c)
-    sprite(art.heroes[p.role][0],Vector2(26,330),1,false,Color.WHITE if p.hp>0 else PALE)
+    sprite(art.rigs[p.role][8],Vector2(26,330),.79,false,Color.WHITE if p.hp>0 else PALE)
     text_at(46,308,"P"+str(p.slot+1)+" "+Raid.ROLES[p.role],c,12)
     text_at(161,309,str(ceili(p.hp))+"/"+str(p.max),MILK,11,2)
     if p.hp>0:
@@ -880,7 +855,7 @@ func end_screen(win):
         if mine:
             box(43,y,554,38,Color(col,.1))
             box(43,y,3,38,col)
-        sprite(art.heroes[p.role][0],Vector2(69,y+19),.76)
+        sprite(art.rigs[p.role][8],Vector2(69,y+19),.7)
         text_at(88,y+10,"P"+str(p.slot+1)+" "+Raid.ROLES[p.role]+(" · 나" if mine else ""),col,11)
         text_at(303,y+5,str(p.damage),MILK,12,2)
         bar(187,y+24,116,5,p.damage/total,col)
