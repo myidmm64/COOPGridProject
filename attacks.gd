@@ -2,12 +2,14 @@ extends RefCounted
 
 # Normal attacks only. Each boss draws without replacement between counters.
 const POOLS=[
-    ["cleave","slam","rain","leap","splitter","hammer","whirl","fault","ram","backhand"],
-    ["weave","pollen","needle","bloom","silk","wings","spiral","swarm"],
-    ["frost","mirror","leap","fang","avalanche","tails","hail","pounce","breath"],
-    ["hands","echo","tick","pendulum","collapse","rewind","rays","hourglass"]
+    ["anvil","rift","cleave","slam","rain","leap","splitter","hammer","whirl","fault","ram","backhand"],
+    ["cocoon","petals","weave","pollen","needle","bloom","silk","wings","spiral","swarm"],
+    ["shards","hunt","frost","mirror","leap","fang","avalanche","tails","hail","pounce","breath"],
+    ["dial","chime","hands","echo","tick","pendulum","collapse","rewind","rays","hourglass"]
 ]
 const NAMES={
+    "anvil":"쇠모루 압착","rift":"십자 균열","cocoon":"고치 감옥","petals":"꽃잎 폭풍",
+    "shards":"빙정 교차","hunt":"연속 사냥","dial":"이중 문자판","chime":"자정의 종",
     "splitter":"도끼 파열","hammer":"삼연 강타","whirl":"광풍 회전","fault":"단층 융기","ram":"어깨 밀치기","backhand":"뒤축 찍기",
     "needle":"독침 연사","bloom":"꽃망울","silk":"비단 덫","wings":"쌍날개","spiral":"별가루 나선","swarm":"나비 떼",
     "fang":"이중 송곳니","avalanche":"눈사태","tails":"꼬리 후려치기","hail":"추적 우박","pounce":"빙하 질주","breath":"서리 숨결",
@@ -38,7 +40,7 @@ func arc(dir,r,angle,t,damage=21):
     return add("arc",origin,dir,r,angle,t,damage)
 
 func volley(at,dir,n,spacing,speed,t):
-    var h=add("shot",at,dir,speed,spacing,t,12,.58)
+    var h=add("shot",at,dir,speed*1.13,spacing,t,12,.58)
     h.count=n
     return h
 
@@ -60,11 +62,44 @@ static func contains(h,pt):
 func plan(name_key,raid,target,far):
     origin=raid.boss.pos
     forward=raid.boss.dir
-    pace=1.0-raid.core_index*.055
+    pace=.92-raid.core_index*.055
     var side=forward.orthogonal()
     var flip=1 if raid.rng.randi_range(0,1)==1 else -1
     var center=raid.CENTER
     match name_key:
+        "anvil":
+            for i in 3:
+                for s in [-1,1]:
+                    line(Vector2(target.x+s*(276-i*103),100),Vector2.DOWN,380,49,1.1+i*.48,21)
+            disc(target,88,2.85,26)
+        "rift":
+            for i in 2:
+                for j in 4:
+                    line(target,Vector2.from_angle(j*PI/2+i*PI/4),900,33,1.16+i*.88,21)
+        "cocoon":
+            for i in 6:
+                var d=Vector2.from_angle(i*TAU/6)
+                volley(far+d*175,-d,3,.26,159,1.18)
+            disc(far,91,2.22,22)
+        "petals":
+            for i in 6:
+                volley(origin,forward.rotated(flip*i*.21),6,TAU/6,174,1+i*.32)
+        "shards":
+            for i in 2:
+                for j in 9:
+                    line(Vector2(55+108*j+i*54,88),Vector2.DOWN,400,29,1.18+i*.86)
+        "hunt":
+            for i in 3:
+                disc(target,66,1.08+i*.74,18).track=true
+                volley(origin,forward.rotated(i*.19),5,.32,219,1.22+i*.74)
+        "dial":
+            for i in 3:
+                for j in 6:
+                    line(origin,forward.rotated(j*TAU/6+i*flip*PI/9),970,21,1.15+i*.71)
+        "chime":
+            for i in 4:
+                line(Vector2(0,178+73*(i if flip==1 else 3-i)),Vector2.RIGHT,960,38,1.1+i*.46)
+            disc(far,86,2.96,22)
         "splitter":
             line(origin,forward,740,44,1.13,26)
             for s in [-1,1]:
@@ -82,7 +117,7 @@ func plan(name_key,raid,target,far):
             for s in [-1,1]:
                 line(origin+side*s*109,forward,670,40,2.42,22)
         "ram","pounce":
-            var dest=raid.clamp_field(far+origin.direction_to(far)*53)
+            var dest=raid.boss_limit(far+origin.direction_to(far)*53)
             var dir=origin.direction_to(dest)
             if dir==Vector2.ZERO:
                 dest=center

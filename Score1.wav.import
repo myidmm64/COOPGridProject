@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://bgqpu3isjqjrn"
-path="res://.godot/imported/Nightfall.wav-7d32cd5632419aec5e86069ae36cedb7.sample"
+uid="uid://p7qtiwkf0ul2"
+path="res://.godot/imported/Score1.wav-f46d5e07c887ef9b834f7feeb3455fdc.sample"
 
 [deps]
 
-source_file="res://Nightfall.wav"
-dest_files=["res://.godot/imported/Nightfall.wav-7d32cd5632419aec5e86069ae36cedb7.sample"]
+source_file="res://Score1.wav"
+dest_files=["res://.godot/imported/Score1.wav-f46d5e07c887ef9b834f7feeb3455fdc.sample"]
 
 [params]
 

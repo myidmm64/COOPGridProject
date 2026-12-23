@@ -1,5 +1,14 @@
 extends Node
 var sounds={}
+var track=-1
+var scores=[]
+
+func select_score(index):
+    if track==index or scores.is_empty():
+        return
+    track=index
+    music.stream=scores[index]
+    music.stream_paused=not enabled
 var music=AudioStreamPlayer.new()
 var enabled=true:
     set(value):
@@ -17,12 +26,14 @@ func _ready():
     for k in specs:
         var a=specs[k]
         sounds[k]=wave(a[0],a[1],a[2],a[3])
-    var theme=AudioStreamWAV.load_from_file("res://Nightfall.wav")
-    theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
-    theme.loop_end=theme.data.size()/2
-    music.stream=theme
-    music.volume_db=-8
+    for i in 4:
+        var theme=AudioStreamWAV.load_from_file("res://Score%d.wav"%i)
+        theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
+        theme.loop_end=theme.data.size()/2
+        scores.append(theme)
+    music.volume_db=-9
     add_child(music)
+    select_score(0)
     # Start only after the first frame, when the scene has applied mute settings.
 
 func _process(_dt):
@@ -61,3 +72,4 @@ func _exit_tree():
             player.stream_paused=false
             player.stop()
             player.stream=null
+    scores.clear()

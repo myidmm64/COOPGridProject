@@ -3,7 +3,7 @@ extends RefCounted
 # Only the host advances combat. Every position is in the 960 x 540 arena.
 const ROLES = ["전사", "궁수", "마법사", "서포터"]
 const SKILLS = [
-    ["쌍검 베기", "교차 반격", "회전 베기", "강철 심장", "별빛 난무", "주변을 베고 3초간 보호막 32", "받는 피해 24% 감소", "쌍단검으로 큰 피해와 보호막"],
+    ["쌍검 베기", "교차 반격", "회전 베기", "연속 참격", "별빛 난무", "주변을 베고 무력화 9", "세 번째 평타 피해 +60%", "쌍단검으로 연속 참격"],
     ["연속 사격", "관통 화살", "일제 사격", "매의 눈", "별비", "부채꼴로 화살 7발 발사", "네 번째 화살 피해 2배", "적을 추적하는 별화살 18발"],
     ["마력탄", "서리 창", "유성 낙하", "마력 순환", "초신성", "조준 지점에 운석을 떨어뜨려요", "일반 공격 적중 시 특수기 0.5초 단축", "대폭발로 적을 강타하고 무력화"],
     ["섬광탄", "빛의 종", "진격의 노래", "별빛 낙인", "새벽의 합창", "8초간 파티 피해 +22%", "평타 적중 시 4초간 받는 피해 +8%", "10초간 파티 피해 +35% · 빛의 일격"]
@@ -13,13 +13,13 @@ const GUIDE=["기둥 뒤 초록 영역으로","빛나는 등불로 이동","내 
 const RESCUE_RANGE=54
 const RESCUE_TIME=2.4
 const GEARS = [
-    ["태양의 송곳니","공격력 +24%"],["수정 열매","최대 체력 +40"],["바람 깃털","이동 속도 +18%"],
-    ["달의 나침반","궁극기 충전 +40%"],["폭풍 반지","일반 공격 속도 +25%"],["별빛 향유","회피 무적 시간 +20%"],
+    ["태양의 송곳니","공격력 +24%"],["수정 열매","평타 피해 +30%"],["바람 깃털","이동 속도 +18%"],
+    ["달의 나침반","궁극기 충전 +40%"],["폭풍 반지","일반 공격 속도 +25%"],["별빛 향유","정면 피해 +25%"],
     ["거인의 망치","무력화 기여 +55%"],["여우 장화","회피 재사용 30% 단축"],["모래시계","특수기 재사용 25% 단축"],
-    ["그림자 비늘","후방 피해 +45%"],["푸른 별","카운터 재사용 40% 단축"],["사슴 뿔","피해 감소 +18%"]
+    ["그림자 비늘","후방 피해 +45%"],["푸른 별","카운터 재사용 40% 단축"],["사슴 뿔","궁극기 피해 +40%"]
 ]
 const SPAWN = [Vector2(321,280),Vector2(662,299),Vector2(395,392),Vector2(566,395)]
-const CENTER = Vector2(480,260)
+const CENTER = Vector2(480,290)
 const CLEAR_TIME = 2.9
 const VOTE_LOCK = 0.8
 const MINT = Color("88d8c4")
@@ -69,11 +69,11 @@ func start(n):
     var i = 0
     for id in party:
         var p = party[id]
-        var life = [146,112,105,120][p.role]+40*count_item(p,1)
+        var life = [146,112,105,120][p.role]
         p.merge({"damage":0,"energy":0.0,"pos":SPAWN[i],"slot":i,"hp":life,"max":life,"aim":Vector2.RIGHT,
             "cd":[0.0,0.0,0.0,0.0],"roll":0.0,"roll_dir":Vector2.ZERO,
-            "inv":0.0,"shield":0.0,"shield_t":0.0,"flash":0.0,"swing":0.0,
-            "moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
+            "inv":0.0,"flash":0.0,"swing":0.0,
+            "cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
             "vote":-1,"won":-1},true)
         i += 1
 
@@ -109,8 +109,17 @@ func skill_mode(mode, seconds):
     boss.length = seconds
     boss.seq += 1
 
+func field():
+    var margin=Vector2(36+boss.edge,150+boss.edge*.24)
+    return Rect2(margin,Vector2(960,580)-2*margin)
+
 func clamp_field(v):
-    return v.clamp(Vector2(36+boss.edge,94+boss.edge*.5),Vector2(924-boss.edge,441-boss.edge*.5))
+    var area=field()
+    return v.clamp(area.position,area.end)
+
+func boss_limit(v):
+    var area=field().grow(-20)
+    return v.clamp(area.position,area.end)
 
 func direction(p):
     return (p.pos-boss.pos).normalized().dot(boss.dir)
@@ -125,6 +134,8 @@ func stagger(p, amount):
 func damage(p, amount, basic=false):
     var back = direction(p) < -0.52
     var hit = amount * (1+.24*count_item(p,0))
+    if direction(p)>.52:
+        hit*=1+.25*count_item(p,5)
     if boss.mark>0:
         hit*=1.08
     if boss.song>0:
@@ -139,6 +150,9 @@ func damage(p, amount, basic=false):
         return
     if basic:
         p.hits += 1
+        hit*=1+.3*count_item(p,1)
+        if p.role==0 and p.hits%3==0:
+            hit*=1.6
         if p.role==1 and p.hits%4==0:
             hit *= 2
         if p.role==2:
@@ -161,11 +175,10 @@ func hurt(p, amount):
         return
     if p.roll>0 or p.inv>0:
         return
-    var taken=amount * pow(.82,count_item(p,11)) * (.76 if p.role==0 else 1.0)
-    var loss=maxi(0,roundi(taken-p.shield))
-    p.shield=maxf(0,p.shield-taken)
+    var loss=roundi(amount*1.32)
+
     p.hp=maxi(0,p.hp-loss)
-    p.inv=.6
+    p.inv=.54
     p.flash=.22
     fx(p.pos,"hit",RED,"-"+str(loss))
     event("hurt")
@@ -205,8 +218,8 @@ func special(id,p):
     event("cast")
     match p.role:
         0:
-            p.shield=32
-            p.shield_t=3
+
+
             fx(p.pos,"ring",GOLD,"",.32,Vector2(102,0))
             if boss.pos.distance_to(p.pos)<110:
                 damage(p,107)
@@ -224,41 +237,43 @@ func special(id,p):
 
 func ultimate(p):
     p.energy=0
+    p.cutin=1.35
+    for i in 3:
+        fx(p.pos,"ring",[BLUE,MINT,Color("cd92eb"),GOLD][p.role],"",.4+i*.18,Vector2(70+i*35,0))
+    var amp=1+.4*count_item(p,11)
     event("ult")
     fx(p.pos,"text",GOLD,SKILLS[p.role][4],.95)
     fx(p.pos,"ring",GOLD,"",.63,Vector2(215,0))
     match p.role:
         0:
-            p.shield=60
-            p.shield_t=5
+
+
             fx(p.pos,"bolt",GOLD,"",.5,boss.pos)
-            damage(p,355)
+            damage(p,355*amp)
         1:
             p.barrage=18
         2:
-            damage(p,322)
+            damage(p,322*amp)
             stagger(p,33)
             fx(boss.pos,"ring",Color("ffabfb"),"",.62,Vector2(127,0))
         3:
             boss.chorus=10.0
-            damage(p,218)
+            damage(p,218*amp)
 
 func player_step(id,p,cmd,dt):
     if p.hp<=0:
         return
     for i in 4:
         p.cd[i]=maxf(0,p.cd[i]-dt)
-    for key in ["inv","flash","roll","swing","shield_t","volley"]:
+    for key in ["inv","flash","roll","swing","volley"]:
         p[key]=maxf(0,p[key]-dt)
-    if p.shield_t==0:
-        p.shield=0
     var move=cmd[0]
     var keys=cmd[2]
     p.aim=cmd[1]
     p.moving=move.length_squared()>.01
     if keys&4 and p.cd[2]<=0:
         p.cd[2]=1.45*pow(.7,count_item(p,7))
-        p.roll=.245*(1+.2*mini(2,count_item(p,5)))
+        p.roll=.245
         p.roll_dir=move if p.moving else p.aim
         event("roll")
     if p.roll>0:
@@ -269,7 +284,7 @@ func player_step(id,p,cmd,dt):
     if p.barrage>0 and p.volley==0:
         p.barrage-=1
         p.volley=.075
-        launch(p.pos,(boss.pos-p.pos).normalized()*460,id,21,"star")
+        launch(p.pos,(boss.pos-p.pos).normalized()*460,id,21*(1+.4*count_item(p,11)),"star")
     if keys&2 and p.cd[1]<=0:
         counter(p)
     if keys&8 and p.cd[3]<=0:
@@ -314,6 +329,7 @@ func update_objects(dt):
                     hurt(p,21+stage)
         elif party.has(z[5]) and z[0].distance_to(boss.pos)<z[1]+18:
             damage(party[z[5]],136)
+        fx(z[0],"burst",GOLD,"",.46)
         fx(z[0],"ring",RED if z[5]==0 else BLUE,"",.24,Vector2(z[1],0))
         zones.remove_at(i)
 
@@ -345,7 +361,7 @@ func draw_attack():
     return last_attack
 
 func start_attack(action,target):
-    var delay=1.28-.13*core_index
+    var delay=1.16-.12*core_index
     skill_mode(action,delay)
     boss.beat=0
     if Attacks.NAMES.has(action):
@@ -364,7 +380,7 @@ func start_attack(action,target):
         "pollen":
             boss.angle=boss.dir.angle()
         "frost":
-            boss.target=Vector2(480,[151,260,380][rng.randi_range(0,2)])
+            boss.target=Vector2(480,[184,290,396][rng.randi_range(0,2)])
             skill_mode("frost",2.25)
         "mirror":
             for p in party.values():
@@ -381,7 +397,7 @@ func start_attack(action,target):
                     ring_zone(p.pos,75,delay)
                     ring_zone(p.pos,103,delay+1.15)
         "blue":
-            boss.target=clamp_field(boss.pos+boss.dir*390)
+            boss.target=boss_limit(boss.pos+boss.dir*390)
             if boss.pos==boss.target:
                 boss.target=CENTER
             boss.dir=boss.pos.direction_to(boss.target)
@@ -397,6 +413,7 @@ func start_attack(action,target):
             for p in party.values():
                 if p.hp>0 and p.pos.distance_to(boss.pos)>target.distance_to(boss.pos):
                     target=p.pos
+            target=boss_limit(target)
             boss.target=target
             boss.dir=boss.pos.direction_to(target)
             boss.origin=boss.pos
@@ -407,7 +424,7 @@ func core_start():
     bullets.clear()
     zones.clear()
     boss.pos=CENTER
-    boss.core=[Vector2(330,260),Vector2(630,260)] if core_index==1 else [Vector2(360,198),Vector2(600,322)]
+    boss.core=[Vector2(330,290),Vector2(630,290)] if core_index==1 else [Vector2(360,255),Vector2(600,325)]
     skill_mode("core",5.3)
     boss.beat=0
     boss.turn=1 if core_index==1 else -1
@@ -458,7 +475,7 @@ func core_step(dt):
         if core_safe(p):
             safe+=1
             energy(p,28.0/(boss.core.size() if stage in [1,3] else 1))
-            fx(p.pos,"text",MINT,"방어 성공",.8)
+            fx(p.pos,"text",MINT,"기믹 성공",.8)
         else:
             p.inv=0
             p.roll=0
@@ -513,6 +530,7 @@ func strikes_step(dt):
         if h.time>0:
             continue
         boss.strikes.erase(h)
+        fx(h.at,"burst",GOLD,"",.39)
         event("cast")
         if h.kind=="shot":
             for i in h.count:
@@ -634,7 +652,7 @@ func boss_step(dt):
             boss.pos=boss.target
             if core_index>0:
                 ring_zone(boss.pos,156,.87)
-    skill_mode("rest",.8-.1*core_index)
+    skill_mode("rest",.61-.09*core_index)
 
 func add_bots(count):
     var roles=[]
@@ -654,7 +672,7 @@ func bot_command(p):
     var goal=clamp_field(boss.pos+side*[54,204,166,143][p.role])
     var keys=1
     if boss.mode=="core":
-        goal=objective(p)
+        goal=clamp_field(objective(p))
         return [p.pos.direction_to(goal) if p.pos.distance_to(goal)>4 else Vector2.ZERO,aim,0]
     if dist<[95,260,245,550][p.role] and boss.mode!="leap" and (p.role!=3 or boss.song<=0):
         keys|=8
@@ -691,19 +709,27 @@ func bot_command(p):
     elif boss.mode=="hands":
         var a=boss.angle+PI/4+roundf(((-aim).angle()-boss.angle-PI/4)/(PI/2))*PI/2
         goal=clamp_field(boss.pos+Vector2.from_angle(a)*minf(116,maxf(55,dist)))
+    # Move away from the landing point before the dash finishes.
+    if boss.mode=="ram" and not boss.strikes.is_empty():
+        var landing=boss.strikes.back().at
+        var away=landing.direction_to(p.pos)
+        if away==Vector2.ZERO or clamp_field(landing+away*168).distance_to(landing)<140:
+            away=landing.direction_to(CENTER)
+        goal=clamp_field(landing+away*168)
     var threat=false
     for h in boss.strikes:
         if h.time>h.lead or h.kind=="shot":
             continue
-        if Attacks.contains(h,p.pos):
+        if Attacks.contains(h,p.pos) or Attacks.contains(h,p.pos.move_toward(goal,65)):
             threat=true
-            if h.time<.13:
+            if h.time<.13 and Attacks.contains(h,p.pos):
                 keys|=4
     if threat:
         var best=INF
+        var preferred=goal
         for k in 12:
             var test=clamp_field(p.pos+Vector2.from_angle(k*TAU/12)*91)
-            var score=test.distance_to(goal)
+            var score=test.distance_to(preferred)
             for h in boss.strikes:
                 if h.time<=h.lead and Attacks.contains(h,test):
                     score+=1200/(.2+h.time)
@@ -712,11 +738,25 @@ func bot_command(p):
                 goal=test
     if danger(p.pos) and boss.time<.14:
         keys|=4
+    var soon=.47
     for shot in bullets:
-        if shot[2]==0 and p.pos.distance_to(shot[0])<25 and shot[1].dot(p.pos-shot[0])>0:
+        if shot[2]!=0:
+            continue
+        var velocity=shot[1]
+        var delta=p.pos-shot[0]
+        var impact=delta.dot(velocity)/maxf(1,velocity.length_squared())
+        if impact<0 or impact>soon or (delta-velocity*impact).length()>19:
+            continue
+        if threat and impact>.12:
+            continue
+        soon=impact
+        if impact<.12 and (delta-velocity*impact).length()<12:
             keys|=4
-            goal=p.pos+shot[1].orthogonal()
-            break
+        var escape=velocity.normalized().orthogonal()*65
+        if delta.dot(escape)<0:
+            escape=-escape
+        var evade=clamp_field(p.pos+escape)
+        goal=evade if evade.distance_to(p.pos)>28 else clamp_field(p.pos-escape)
     return [p.pos.direction_to(goal) if p.pos.distance_to(goal)>4 else Vector2.ZERO,aim,keys]
 
 func rescue(dt):
@@ -730,6 +770,7 @@ func rescue(dt):
                 nearby+=1
         p.down=clampf(p.down+dt*(1+.4*(nearby-1) if nearby else -.65),0,RESCUE_TIME)
         if p.down>=RESCUE_TIME:
+            fx(p.pos,"ring",MINT,"",.7,Vector2(70,0))
             p.hp=ceili(p.max*.30)
             p.inv=2.0
             p.down=0
@@ -803,11 +844,14 @@ func step(dt,commands):
             phase="victory"
     elif phase=="battle":
         boss.elapsed+=dt
+        for actor in party.values():
+            actor.cutin=maxf(0,actor.cutin-dt)
         for id in party:
             var cmd=bot_command(party[id]) if id<0 else commands.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
             player_step(id,party[id],cmd,dt)
         update_objects(dt)
         boss_step(dt)
+        boss.pos=boss_limit(boss.pos)
         rescue(dt)
         if boss.hp<=0:
             finish_stage()

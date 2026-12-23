@@ -271,6 +271,7 @@ func _physics_process(dt):
     elif not vote_armed:
         released_for=0.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else released_for+dt
         vote_armed=raid.timer<=22-Raid.VOTE_LOCK and released_for>=.32
+    sound.select_score(chosen if screen=="title" else raid.stage)
     anim+=dt
     shake=maxf(0,shake-15*dt)
     queue_redraw()
