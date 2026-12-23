@@ -1,0 +1,8 @@
+.godot/
+~*.dll
+*.log
+.env*
+*.pck
+*.exe
+export_credentials.cfg
+
