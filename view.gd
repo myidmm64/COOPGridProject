@@ -3,18 +3,18 @@ extends Node2D
 const Raid=preload("res://raid.gd")
 const Atlas=preload("res://atlas.gd")
 const Audio=preload("res://sound.gd")
-const INK=Color("0e0c19")
-const PANEL=Color("1b1727")
-const LINE=Color("554155")
-const PALE=Color("bca9b4")
-const MILK=Color("f1e0dc")
-const GOLD=Color("efad84")
-const GREEN=Color("80ceba")
-const BLUE=Color("95c6d3")
-const PINK=Color("d7788a")
-const RED=Color("e4455a")
-const CLASS=[Color("f26c6d"),GREEN,Color("bd99d4"),PINK]
-const LABELS=["칼날 · 근접","연사 · 원거리","폭발 · 원거리","증폭 · 중거리"]
+const INK=Color("100f20")
+const PANEL=Color("22233c")
+const LINE=Color("555678")
+const PALE=Color("b8b7d2")
+const MILK=Color("fff0dc")
+const GOLD=Color("e6be82")
+const GREEN=Color("87d3b6")
+const BLUE=Color("89c7ed")
+const PINK=Color("e4a1b4")
+const RED=Color("ed667b")
+const CLASS=[Color("88cbd3"),GREEN,Color("c5a1ec"),PINK]
+const LABELS=["쌍단검 · 근접","연사 · 원거리","폭발 · 원거리","증폭 · 중거리"]
 const STATUS={"weave":"교차 광선","pollen":"꽃가루 소용돌이","frost":"빙결 전선","mirror":"거울 꽃","hands":"회전 십자","echo":"시간 잔상","rest":"주시","break":"빈틈","groggy":"그로기 ×1.8","blue":"전방 카운터!","rush":"돌진","core":"대지 붕괴","rain":"낙석","cleave":"도끼 베기","return":"뒤돌아 베기","slam":"지면 강타","quake":"외곽 폭발","leap":"도약 강타"}
 var raid=Raid.new()
 var art=Atlas.new()
@@ -64,23 +64,29 @@ func rounded(x,y,w,h,c):
     box(x,y,w,h,c)
 
 func panel(x,y,w,h,c=PANEL,border=LINE):
-    box(x,y+2,w,h,Color("070612ac"))
-    box(x,y,w,h,border)
-    box(x+1,y+1,w-2,h-2,c)
-    box(x,y,minf(w*.25,24),1,border.lightened(.23))
-    box(x+w-10,y+h-1,10,1,border.lightened(.23))
+    box(x+2,y+2,w-4,h,Color("070612ac"))
+    for inset in [0,1]:
+        var color=border if inset==0 else c
+        box(x+3,y+inset,w-6,h-inset*2,color)
+        box(x+inset,y+3,w-inset*2,h-6,color)
+        box(x+1+inset,y+1+inset,w-2-2*inset,h-2-2*inset,color)
+    if w>=45:
+        box(x+4,y+2,w-8,1,Color(border,.25))
+        for side in [x+2,x+w-4]:
+            box(side,y+2,2,2,GOLD if h>40 else border.lightened(.23))
+            box(side,y+h-4,2,2,border.lightened(.22))
 
 func button(x,y,w,h,caption,action,primary=false):
     var rect=Rect2(x,y,w,h)
     var hover=rect.has_point(get_local_mouse_position()/2.0)
-    var c=Color("a22e46") if primary else Color("211a2c")
-    panel(x,y,w,h,c.lightened(.18) if hover else c,Color.WHITE if hover else (RED if primary else LINE))
+    var c=Color("306078") if primary else Color("292944")
+    panel(x,y,w,h,c.lightened(.18) if hover else c,Color.WHITE if hover else (BLUE if primary else LINE))
     text_at(x+w/2,y+(h-12)/2-2,caption,MILK,12,1,false)
     buttons.append([rect,action])
 
 func bar(x,y,w,h,ratio,c):
     box(x,y,w,h,INK)
-    box(x+1,y+1,w-2,h-2,Color("312537"))
+    box(x+1,y+1,w-2,h-2,Color("363452"))
     var fill=(w-2)*clampf(ratio,0,1)
     box(x+1,y+1,fill,h-2,c)
     box(x+1,y+1,fill,1,c.lightened(.48))
@@ -124,11 +130,18 @@ func character(role,pos,zoom,aim,walk=false,swing=0.0,flash=0.0,roll=0.0):
             var progress=1.0-(swing/.17 if action=="attack" else flash/.22)
             index=clampi(int(progress*frames.size()),0,frames.size()-1)
             # Authored attack and hurt poses already contain the weapon.
-            sprite(frames[index],pos-Vector2(0,9*zoom),zoom,dir<0,shade)
+            var shift=Vector2.ZERO
+            if frames.size()==1:
+                shift=aim.normalized()*sin(PI*clampf(progress,0,1))*zoom*(5 if action=="attack" else -3)
+            sprite(frames[index],pos+shift-Vector2(0,9*zoom),zoom,dir<0,shade)
             return
         pose=frames[index]
         offset=Vector2.ZERO
         tilt=dir*swing*.75
+    if art.armed[role] and not strips.has(action):
+        var turn=dir*roll*17.0 if roll>0 else 0.0
+        sprite(pose,pos+offset-Vector2(0,9*zoom),zoom,dir<0,shade,turn)
+        return
     var angle=aim.angle()
     if swing>0:
         angle+=dir*lerpf(1.0,-1.25,swing/.17)
@@ -142,7 +155,7 @@ func character(role,pos,zoom,aim,walk=false,swing=0.0,flash=0.0,roll=0.0):
         sprite(art.weapon[role],weapon_pos,zoom,false,Color.WHITE,angle)
 
 func rainfall(limit=307):
-    for i in 127:
+    for i in 65:
         var x=fposmod(i*239+i*i*17-anim*(7+i%13),640)
         var y=fposmod(i*83+i*i*7+anim*(122+i%9*16),limit)
         var d=4+i%14
@@ -156,31 +169,46 @@ func rainfall(limit=307):
 
 func scenery(n):
     draw_texture(art.grounds[n],Vector2.ZERO)
-    rainfall()
+    box(0,44,640,260,Color("16132928"))
+    if n==1:
+        rainfall()
+    else:
+        for i in 52:
+            var drift=anim*(13+i%14)
+            var pos=Vector2(fposmod(i*137+12*sin(anim+i),640),fposmod(319+i*53+drift*(-1 if n==3 else 1),320))
+            var col=Color([PINK,BLUE,MILK,GOLD][n],.22+i%3*.08)
+            if n==2:
+                spark(pos,col,1)
+            else:
+                box(pos.x,pos.y,2+i%3,1,col)
+                box(pos.x+1,pos.y-1,1,1,col)
 
 func title_screen():
-    draw_texture(art.skies[chosen],Vector2.ZERO)
-    box(0,0,640,12,INK)
-    box(0,12,394,68,Color("0b081445"))
-    text_at(20,19,"S T A R G R O V E    /    0"+str(chosen+1),PINK,10)
-    text_at(19,35,"별숲 원정대",INK,33)
-    text_at(17,33,"별숲 원정대",MILK,33)
-    box(19,80,28,2,RED)
-    box(51,80,96,1,Color("c9a8b283"))
-    var boss_pos=Vector2(288,119+sin(anim*2)*3)
+    draw_texture_rect(art.skies[chosen],Rect2(-45,-12,500,282),false)
+    box(0,0,640,360,Color("0c0c2124"))
+    box(397,0,243,225,INK)
+    panel(12,10,181,58,Color("101023e3"),LINE)
+    center(102,15,"S T A R G R O V E",GOLD,10)
+    center(102,29,"별숲 원정대",MILK,28)
+    for side in [-1,1]:
+        spark(Vector2(102+side*67,22),GOLD,2)
+        box(102+side*57-5,22,10,1,LINE)
+    var boss_pos=Vector2(289,120+round(sin(anim*2)*2))
     if chosen==0:
         sprite(art.axe,boss_pos+Vector2(-41,9),1.1,false,Color.WHITE,-2.18)
-    sprite(art.enemies[chosen],boss_pos,1.39,true)
-    var wind=sin(anim*2)*1.5
-    character(selected,Vector2(115,172+wind),2.64,Vector2.RIGHT)
-    for i in 5:
-        box(77+i*7,201+i*2,69-i*10,1,Color(CLASS[selected],.28-i*.045))
-    rainfall(207)
+    sprite(art.enemies[chosen],boss_pos,1.38,true)
+    draw_set_transform(Vector2(205,389),0,Vector2(2,.42))
+    draw_circle(Vector2.ZERO,36,Color("101022a0"))
+    layer(2)
+    character(selected,Vector2(103,161),2.5,Vector2.RIGHT)
+    for i in 9:
+        spark(Vector2(103+52*cos(i*2.4),150+sin(anim+i)*40),Color(GOLD,.58),1)
+    box(0,224,640,1,LINE)
     panel(194,197,191,25,INK,LINE)
     button(195,198,24,23,"‹","boss_prev")
     button(360,198,24,23,"›","boss_next")
     center(290,201,Raid.NAMES[chosen],MILK,11)
-    box(0,225,640,135,Color("0d0a16ed"))
+    box(0,225,640,135,Color("121326f7"))
     for i in 4:
         var x=15+i*94
         var rect=Rect2(x,231,88,68)
@@ -188,14 +216,16 @@ func title_screen():
         var col=CLASS[i]
         var hover=rect.has_point(get_local_mouse_position()/2.0)
         panel(x,231,88,68,INK.lerp(col,.14 if active else .05),col if active or hover else LINE)
-        box(x+1,232,2,66,col if active else PANEL)
+        if active:
+            spark(Vector2(x+78,241),GOLD,3)
         text_at(x+8,234,"0"+str(i+1),col,10)
-        sprite(art.heroes[i][0],Vector2(x+45,255+int(active)*sin(anim*5)),1.04)
+        sprite(art.heroes[i][0],Vector2(x+45,256+int(active)*round(sin(anim*5))),1.0)
         center(x+44,279,Raid.ROLES[i],MILK if active else PALE)
         buttons.append([rect,"role"+str(i)])
-    panel(397,12,228,287,Color("100e1bf7"),LINE)
+    panel(397,12,228,287,Color("17172bf8"),LINE)
     box(397,12,3,38,CLASS[selected])
-    text_at(412,19,Raid.ROLES[selected],MILK,23)
+    sprite(art.emblems[selected],Vector2(426,32),.8)
+    text_at(444,19,Raid.ROLES[selected],MILK,20)
     text_at(611,29,LABELS[selected],CLASS[selected],12,2)
     box(411,52,198,1,LINE)
     var skills=Raid.SKILLS[selected]
@@ -203,7 +233,7 @@ func title_screen():
     var descriptions=[skills[0],skills[1],"회피",skills[2],skills[3],skills[4]]
     var yy=61
     for i in 6:
-        panel(411,yy,49,19,Color("241c2d"))
+        panel(411,yy,49,19,Color("2b2a44"))
         center(436,yy+1,names[i],GOLD if i==5 else PALE)
         text_at(469,yy+1,descriptions[i],MILK)
         yy+=24
@@ -447,9 +477,9 @@ func boss_art():
     draw_set_transform(pos*factor,0,Vector2(1,.37)*factor)
     draw_circle(Vector2.ZERO,34,Color("12152794"))
     layer(factor)
-    var scale_factor=1.14
+    var scale_factor=1.125
     var color=Color(1.45,1.16,1.2) if b.flash>.04 else Color.WHITE
-    var rot=sin(anim*3)*.033
+    var rot=sin(anim*3)*.014
     var offset=Vector2(0,-13+sin(anim*4)*2)
     if b.mode=="groggy":
         rot=.29
@@ -501,30 +531,36 @@ func combatants():
             draw_line(at+p.aim*17,at+p.aim*22,MILK,2)
         if p.roll>0:
             for i in range(3,0,-1):
-                sprite(art.heroes[p.role][1],at-Vector2(0,9)-p.roll_dir*i*12,1,p.aim.x<0,Color(c,.48-i*.1),p.roll*14)
+                sprite(art.heroes[p.role][1],at-Vector2(0,18)-p.roll_dir*i*12,1.5,p.aim.x<0,Color(c,.48-i*.1),p.roll*14)
                 draw_line(at+Vector2(0,i*4),at-p.roll_dir*(i*17)+Vector2(0,i*4),Color(c,.6),2)
-        character(p.role,at,1.14,p.aim,p.moving,p.swing,p.flash,p.roll)
+        var draw_y=maxf(at.y-5,104)
+        var zoom=clampf((draw_y-68)/33.0,1.0,1.5)
+        character(p.role,Vector2(at.x,draw_y),zoom,p.aim,p.moving,p.swing,p.flash,p.roll)
         if p.swing>0 and p.role==0:
             var a=p.aim.angle()
             for j in 3:
-                draw_arc(at,43+j*5,a-1.2,a+1.2,26,Color(GOLD,p.swing*5),4-j)
+                var side=-1 if j==1 else 1
+                draw_arc(at+p.aim.orthogonal()*side*6,39+j*5,a-1.12+side*.32,a+1.12+side*.32,20,Color([MILK,c,BLUE][j],p.swing*5),3-j*.75)
         if p.shield>0:
             draw_arc(at-Vector2(0,7),22,0,TAU,36,BLUE,1)
-        bar(at.x-15,at.y+13,30,4,float(p.hp)/p.max,c)
+        bar(at.x-15,draw_y+21,30,4,float(p.hp)/p.max,c)
         if raid.party.size()>1:
             var w=63 if id<0 else 24
-            var yy=maxf(67,at.y-55)
+            var yy=at.y-73 if at.y>=140 else draw_y+27
             rounded(at.x-w*.5,yy,w,16,Color("0a0815c7"))
             center(at.x,yy+1,"P"+str(p.slot+1)+(" · BOT" if id<0 else ""),MILK if id==me else c,11)
     for shot in raid.bullets:
         var pos=shot[0]
         var enemy=shot[2]==0
-        var c=RED if enemy else {"arrow":GREEN,"magic":Color("9e74b5"),"star":GOLD,"seed":PINK}.get(shot[4],BLUE)
+        var c=[RED,PINK,BLUE,GOLD][raid.stage] if enemy else {"arrow":GREEN,"magic":Color("9e74b5"),"star":GOLD,"seed":PINK}.get(shot[4],BLUE)
         var d=shot[1].normalized()
         var size=7 if enemy else 4
         draw_line(pos,pos-d*17,Color(c,.18),size)
         draw_line(pos,pos-d*14,c,2)
-        draw_circle(pos,size+4,Color(c,.23))
+        if enemy:
+            draw_circle(pos,size+3,RED)
+        else:
+            spark(pos,Color(c,.45),size+4)
         draw_circle(pos,size+1,INK)
         var n=d.orthogonal()*size
         draw_colored_polygon(PackedVector2Array([pos+d*size*1.8,pos+n,pos-d*size*1.8,pos-n]),c)
@@ -568,7 +604,7 @@ func skill_icon(at,p,i):
     var bg=INK.lerp(c,.25 if ready else .08)
     panel(x-11,y-11,23,23,bg,c if ready else LINE)
     if i==0:
-        sprite(art.weapon[p.role],at,.75,false,MILK,-.73)
+        sprite(art.emblems[p.role],at,.62)
     elif i==1:
         for side in [-1,1]:
             var tip=at+Vector2(0,-8)
@@ -578,14 +614,11 @@ func skill_icon(at,p,i):
             draw_line(outer,base,MILK,1)
         spark(at-Vector2(0,2),MILK,4)
     elif i==2:
-        for j in [-7,0]:
-            for k in 6:
-                box(x+j+5-k,y-k,3,1,GREEN)
-                box(x+j+5-k,y+k,3,1,GREEN)
+        sprite(art.icons[2],at,.58)
     elif i==3:
         if p.role==0:
             draw_arc(at,7,-2.3,2.7,18,MILK,2)
-            sprite(art.weapon[0],at,.64,false,c,-.74)
+            sprite(art.emblems[0],at,.48)
         elif p.role==1:
             for j in [-.55,0,.55]:
                 var tip=at+Vector2.from_angle(j-.75)*9
@@ -602,13 +635,9 @@ func skill_icon(at,p,i):
                 box(x+j,y-4,2,9,MILK)
                 draw_circle(Vector2(x+j-2,y+4),3,PINK)
     else:
-        for j in 4:
-            var d=Vector2.from_angle(j*PI/2+.785)
-            draw_line(at-d*6,at+d*6,c,2)
-        spark(at,c,9)
-        spark(at,MILK,5)
+        sprite(art.icons[10],at,.62)
     if not ready:
-        box(x-10,y-10,21,21,Color("352b31cb"))
+        box(x-10,y-10,21,21,Color("1b1932d9"))
         if p.hp>0:
             var label=str(int(p.energy))+"%" if i==4 else (str(ceili(remaining)) if remaining>=1 else "%.1f"%maxf(.1,remaining))
             center(x,y-8,label,MILK,11)
@@ -618,7 +647,7 @@ func skill_icon(at,p,i):
 func party_hud():
     var p=raid.party[me]
     var c=CLASS[p.role]
-    var bg=Color("14111ef7")
+    var bg=Color("18192ef7")
     panel(7,304,161,53,bg,c)
     sprite(art.heroes[p.role][0],Vector2(26,330),1,false,Color.WHITE if p.hp>0 else PALE)
     text_at(46,308,"P"+str(p.slot+1)+" "+Raid.ROLES[p.role],c,12)
@@ -669,9 +698,9 @@ func hud():
     var ratio=b.hp/b.max
     var layers=ceili(ratio*20)
     var pal=[Color("b93d52"),Color("c65760"),Color("954359"),Color("b7334e")]
-    var gold=Color("8a5158")
-    box(0,0,640,44,Color("0e0b17f2"))
-    panel(99,2,442,41,Color("18111fff"),gold)
+    var gold=Color("ae895f")
+    box(0,0,640,44,Color("121426ed"))
+    panel(99,2,442,41,Color("202037ff"),gold)
     for side in [-1,1]:
         var x=320+side*221
         for j in 3:
@@ -694,7 +723,7 @@ func hud():
     center(320,17,str(ceili(b.hp))+" / "+str(int(b.max)),MILK,10)
     text_at(521,16,"×"+str(layers),GOLD,12,2)
     bar(115,30,408,4,ratio,RED)
-    bar(115,35,408,5,b.stun/100.0,Color("8677a2"))
+    bar(115,35,408,5,b.stun/100.0,Color("a18ada"))
     for threshold in [.36,.72]:
         box(116+406*threshold,30,2,4,MILK)
     var accent=BLUE if b.mode=="blue" else GOLD
@@ -723,7 +752,7 @@ func hud():
     party_hud()
 
 func rewards():
-    box(0,0,640,360,Color("090815e8"))
+    box(0,0,640,360,Color("100f20b5"))
     var voting=raid.phase=="vote"
     center(320,29,"전리품 투표" if voting else "분배 완료",GOLD,24)
     center(320,64,"중복 선택 시 추첨  ·  미당첨 및 미투표 시 남은 장비 무작위 지급" if voting else "획득한 장비는 재도전 시 적용됩니다",MILK)
@@ -746,7 +775,7 @@ func rewards():
         for j in 5:
             var a=j*TAU/5+anim*.5
             spark(pt+Vector2.from_angle(a)*19,c,1)
-        sprite(art.icons[item],pt,1.45)
+        sprite(art.icons[item],pt,1.5)
         center(x+73,169,Raid.GEARS[item][0],c)
         center(x+73,190,Raid.GEARS[item][1],MILK,11)
         var votes=[]
@@ -764,7 +793,7 @@ func rewards():
     bar(190,308,260,6,raid.timer/(22.0 if voting else 3.2),GREEN)
 
 func end_screen(win):
-    box(0,0,640,360,Color("080811dc"))
+    box(0,0,640,360,Color("100f20b8"))
     var rows=raid.party.values()
     rows.sort_custom(func(a,b):return a.damage>b.damage)
     var elapsed=maxf(.01,raid.boss.elapsed)
@@ -791,6 +820,8 @@ func end_screen(win):
         bar(187,y+24,116,5,p.damage/total,col)
         text_at(378,y+10,"%.1f%%"%(p.damage*100.0/total),MILK,12,2)
         text_at(450,y+10,"%.1f"%(p.damage/elapsed),BLUE,12,2)
+        if p.won>=0:
+            sprite(art.icons[p.won],Vector2(488,y+19),.75)
         text_at(584,y+10,Raid.GEARS[p.won][0] if p.won>=0 else "—",GOLD,11,2)
     button(42,291,145,35,"타이틀","leave")
     if me==1:
@@ -817,7 +848,7 @@ func clear_scene():
     layer(2)
     if t>1:
         var width=clampf((t-1)*3,0,1)*320
-        box(320-width,139,2*width,82,Color("0e0c19cd"))
+        box(320-width,139,2*width,82,Color("100f20cd"))
         box(320-width,139,2*width,1,GOLD)
         box(320-width,220,2*width,1,GOLD)
         if t>1.28:

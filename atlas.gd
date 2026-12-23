@@ -20,6 +20,8 @@ var enemies=[]
 var grounds=[]
 var icons=[]
 var weapon=[]
+var emblems=[]
+var armed=[]
 
 func begin(w,h):
     image=Image.create(w,h,false,Image.FORMAT_RGBA8)
@@ -205,10 +207,10 @@ func make_axe():
     rect(4,30,65,1,GOLD)
     for s in [-1,1]:
         poly([40,32,33,32+s*25,47,32+s*18,72,32+s*29,62,32+s*7,54,32],Color("493147"))
-        poly([34,32+s*24,47,32+s*12,70,32+s*27,48,32+s*17],Color("b94849"))
-        stroke(48,32+s*17,71,32+s*28,Color("fab092"),2)
+        poly([34,32+s*24,47,32+s*12,70,32+s*27,48,32+s*17],Color("79405b"))
+        stroke(48,32+s*17,71,32+s*28,Color("e1bd9a"),2)
         stroke(53,32+s*7,64,32+s*16,GOLD)
-    gem(50,32,7,Color("c5484b"))
+    gem(50,32,7,Color("548aa1"))
     outlined()
     return texture()
 
@@ -528,19 +530,47 @@ func read_clips(stem):
         push_warning("Expected a single strip of 1–32 frames, 36x48 each: "+path)
     return result
 
+# A one-pixel, low-contrast upper rim keeps the dark uniforms visible on slate.
+func edge_light(tex):
+    var src=tex.get_image()
+    if src.is_compressed():
+        src.decompress()
+    src.convert(Image.FORMAT_RGBA8)
+    var result=src.duplicate()
+    var size=src.get_size()
+    for y in size.y-1:
+        for x in range(1,size.x-1):
+            if src.get_pixel(x,y).a>0:
+                continue
+            if src.get_pixel(x,y+1).a>0 or src.get_pixel(x+1,y).a>0:
+                result.set_pixel(x,y,Color("c4c1e065"))
+    return ImageTexture.create_from_image(result)
+
 func build():
     for i in 12:
-        icons.append(relic(i))
+        icons.append(asset("gem"+str(i),relic(i)))
     for i in 4:
         var stem=["warrior","archer","mage","support"][i]
         var strips=read_clips(stem)
+        emblems.append(asset("gem"+str(i+12),icons[i]))
+        var integrated=ResourceLoader.exists("res://sprites/"+stem+"_strike.png")
+        armed.append(integrated)
+        if integrated:
+            for action in ["attack","hurt"]:
+                var suffix="_strike" if action=="attack" else "_recoil"
+                var path="res://sprites/"+stem+suffix+".png"
+                if not strips.has(action) and ResourceLoader.exists(path):
+                    strips[action]=[edge_light(load(path))]
         clips.append(strips)
         heroes.append([asset(stem+"_idle",hero(i,0)),asset(stem+"_walk1",hero(i,1)),asset(stem+"_walk2",hero(i,-1))])
+        if integrated:
+            for f in 3:
+                heroes[i][f]=edge_light(heroes[i][f])
         if strips.has("idle"):
             heroes[i][0]=strips.idle[0]
         weapon.append(asset(stem+"_weapon",make_weapon(i)))
     axe=asset("axe",make_axe())
     for k in 4:
         enemies.append(asset(["guardian","lune","seola","orr"][k],boss_sprite(k)))
-        grounds.append(ground(k))
-        skies.append(skyline(k))
+        grounds.append(asset("court"+str(k),ground(k)))
+        skies.append(grounds[k])

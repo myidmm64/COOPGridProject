@@ -3,7 +3,7 @@ extends RefCounted
 # Only the host advances combat. Every position is in the 960 x 540 arena.
 const ROLES = ["전사", "궁수", "마법사", "서포터"]
 const SKILLS = [
-    ["대검 가르기", "방패 강타", "회전 베기", "강철 심장", "별의 대검", "주변을 베고 3초간 보호막 32", "받는 피해 24% 감소", "대검을 내려쳐 큰 피해와 보호막"],
+    ["쌍검 베기", "교차 반격", "회전 베기", "강철 심장", "별빛 난무", "주변을 베고 3초간 보호막 32", "받는 피해 24% 감소", "쌍단검으로 큰 피해와 보호막"],
     ["연속 사격", "관통 화살", "일제 사격", "매의 눈", "별비", "부채꼴로 화살 7발 발사", "네 번째 화살 피해 2배", "적을 추적하는 별화살 18발"],
     ["마력탄", "서리 창", "유성 낙하", "마력 순환", "초신성", "조준 지점에 운석을 떨어뜨려요", "일반 공격 적중 시 특수기 0.5초 단축", "대폭발로 적을 강타하고 무력화"],
     ["섬광탄", "빛의 종", "진격의 노래", "별빛 낙인", "새벽의 합창", "8초간 파티 피해 +22%", "평타 적중 시 4초간 받는 피해 +8%", "10초간 파티 피해 +35% · 빛의 일격"]
@@ -22,10 +22,10 @@ const SPAWN = [Vector2(321,280),Vector2(662,299),Vector2(395,392),Vector2(566,39
 const CENTER = Vector2(480,260)
 const CLEAR_TIME = 2.9
 const VOTE_LOCK = 0.8
-const MINT = Color("82ffd2")
-const GOLD = Color("ffe482")
-const BLUE = Color("7cddff")
-const RED = Color("ff807b")
+const MINT = Color("88d8c4")
+const GOLD = Color("efc689")
+const BLUE = Color("85c7ef")
+const RED = Color("ee8190")
 var stage = 0
 var phase = "lobby"
 var party = {}
