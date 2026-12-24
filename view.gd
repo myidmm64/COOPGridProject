@@ -722,21 +722,26 @@ func party_hud():
     var player=raid.party[me]
     var tint=CLASS[player.role]
     var background=Color("151827f5")
-    panel(10,310,297,42,background,LINE)
-    text_at(20,312,Raid.ROLES[player.role],tint,11)
-    var hp_label="%d/%d"%[player.hp,player.max] if player.hp>0 else "구조 대기"
-    text_at(131,313,hp_label,MILK if player.hp>0 else GREEN,10,2)
+    panel(10,302,143,50,background,LINE)
+    var actions=[0,1,3,4]
+    for slot in actions.size():
+        skill_icon(Vector2(51+26*slot,316),player,actions[slot])
+
+    var cell=PORTRAITS.get_size()/2
+    var crop_size=cell.y*.38
+    var face=Vector2(player.role%2,int(player.role/2))*cell+cell*Vector2(.65,.45)
+    var portrait=Rect2(face-Vector2.ONE*crop_size*.5,Vector2.ONE*crop_size)
+    panel(15,327,19,19,INK,tint.darkened(.25))
+    draw_texture_rect_region(PORTRAITS,Rect2(17,329,15,15),portrait)
+
     if player.hp>0:
-        bar(20,328,111,9,float(player.hp)/player.max,tint)
-        bar(20,340,111,4,player.energy/100.,GOLD)
+        bar(39,331,107,10,float(player.hp)/player.max,tint)
+        center(92,330,"%d/%d"%[player.hp,player.max],MILK,9)
+        var dodge_ready=1.0-player.cd[2]/raid.dodge_cooldown(player)
+        bar(39,343,107,4,dodge_ready,GREEN)
     else:
-        bar(20,329,111,9,player.down/Raid.RESCUE_TIME,GREEN)
-    box(140,316,1,29,LINE)
-    var key_labels=["좌","우","SPC","E","R"]
-    for i in 5:
-        var x=160+31*i
-        skill_icon(Vector2(x,325),player,i)
-        center(x,337,key_labels[i],MILK,9)
+        bar(39,331,107,10,player.down/Raid.RESCUE_TIME,GREEN)
+        center(92,330,"구조 대기",MILK,9)
 
     var ally_count=raid.party.size()-1
     if ally_count==0:

@@ -47,6 +47,9 @@ var rng = RandomNumberGenerator.new()
 func add_player(id, role):
     party[id] = {"role":role, "slot":party.size(), "gear":[], "vote":-1, "won":-1, "energy":0.0}
 
+func dodge_cooldown(p):
+    return 1.45*pow(.7,count_item(p,7))
+
 func count_item(p, item):
     return p.gear.count(item)
 
@@ -273,7 +276,7 @@ func player_step(id,p,cmd,dt):
     p.aim=cmd[1]
     p.moving=move.length_squared()>.01
     if keys&4 and p.cd[2]<=0:
-        p.cd[2]=1.45*pow(.7,count_item(p,7))
+        p.cd[2]=dodge_cooldown(p)
         p.roll=.245
         p.roll_dir=move if p.moving else p.aim
         event("roll")
