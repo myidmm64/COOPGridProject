@@ -3,7 +3,7 @@ extends RefCounted
 # Only the host advances combat. Every position is in the 960 x 540 arena.
 const ROLES = ["전사", "궁수", "마법사", "서포터"]
 const SKILLS = [
-    ["쌍검 베기", "교차 반격", "회전 베기", "연속 참격", "별빛 난무", "주변을 베고 무력화 9", "세 번째 평타 피해 +60%", "쌍단검으로 연속 참격"],
+    ["쌍검 베기", "교차 반격", "회전 베기", "연속 참격", "별빛 난무", "주변을 베고 무력화 4", "세 번째 평타 피해 +60%", "쌍단검으로 연속 참격"],
     ["연속 사격", "관통 화살", "일제 사격", "매의 눈", "별비", "부채꼴로 화살 7발 발사", "네 번째 화살 피해 2배", "적을 추적하는 별화살 18발"],
     ["마력탄", "서리 창", "유성 낙하", "마력 순환", "초신성", "조준 지점에 운석을 떨어뜨려요", "일반 공격 적중 시 특수기 0.5초 단축", "대폭발로 적을 강타하고 무력화"],
     ["섬광탄", "빛의 종", "진격의 노래", "별빛 낙인", "새벽의 합창", "8초간 파티 피해 +22%", "평타 적중 시 4초간 받는 피해 +8%", "10초간 파티 피해 +35% · 빛의 일격"]
@@ -15,6 +15,7 @@ const DODGE_COOLDOWN=7.0
 const COUNTER_COOLDOWN=5.0
 const COUNTER_REACH=160.0
 const COUNTER_AIM_DOT=.88
+const COUNTER_CHARGE=8.0
 const BOT_REACTION=[.24,.09,.035]
 const PROJECTILE_LIFT=Vector2(0,-29)
 const RESCUE_RANGE=54
@@ -22,8 +23,8 @@ const RESCUE_TIME=2.4
 const GEARS = [
     ["태양의 송곳니","공격력 +24%"],["수정 열매","평타 피해 +30%"],["바람 깃털","이동 속도 +18%"],
     ["달의 나침반","궁극기 충전 +40%"],["폭풍 반지","일반 공격 속도 +25%"],["별빛 향유","정면 피해 +25%"],
-    ["거인의 망치","무력화 기여 +55%"],["여우 장화","회피 이동 거리 +20%"],["모래시계","특수기 재사용 25% 단축"],
-    ["그림자 비늘","후방 피해 +45%"],["푸른 별","카운터 피해 +40%"],["사슴 뿔","궁극기 피해 +40%"]
+    ["거인의 망치","무력화 기여 +25%"],["여우 장화","회피 이동 거리 +20%"],["모래시계","특수기 재사용 25% 단축"],
+    ["그림자 비늘","후방 피해 +45%"],["푸른 별","카운터 성공 시 궁극기 +2%p"],["사슴 뿔","궁극기 피해 +40%"]
 ]
 const SPAWN = [Vector2(321,280),Vector2(662,299),Vector2(395,392),Vector2(566,395)]
 const CENTER = Vector2(480,290)
@@ -137,7 +138,7 @@ func energy(p, amount):
 
 func stagger(p, amount):
     if boss.mode != "groggy":
-        boss.stun = minf(100,boss.stun + amount*(1+.55*count_item(p,6))/(1+.32*(party.size()-1)))
+        boss.stun = minf(100,boss.stun + amount*(1+.25*count_item(p,6))/(1+.32*(party.size()-1)))
 
 func damage(p, amount, basic=false):
     var back = direction(p) < -0.52
@@ -167,7 +168,7 @@ func damage(p, amount, basic=false):
             p.cd[3]=maxf(0,p.cd[3]-.5)
         if p.role==3:
             boss.mark=4.0
-        stagger(p,.38)
+        stagger(p,.16)
     hit = max(1,round(hit))
     p.damage+=mini(int(hit),int(boss.hp))
     boss.hp = maxf(0,boss.hp-hit)
@@ -220,7 +221,6 @@ func in_aim(p, reach, dot):
 
 func counter(p):
     p.cd[1]=COUNTER_COOLDOWN
-    var boost=1+.4*count_item(p,10)
     var origin=p.pos+PROJECTILE_LIFT
     var reach=COUNTER_REACH+BOSS_HIT_RADIUS-27.0
     fx(origin+p.aim*13,"bolt",BLUE,"",.17,origin+p.aim*reach,p.peer)
@@ -228,17 +228,14 @@ func counter(p):
     if not in_aim(p,COUNTER_REACH,COUNTER_AIM_DOT):
         return
     if boss.mode=="blue" and direction(p)>.53:
-        skill_mode("break",1.55)
-        energy(p,30)
-        stagger(p,48)
-        damage(p,58*boost)
+        skill_mode("rest",.25)
+        var bonus=2.0 if count_item(p,10)>0 else 0.0
+        p.energy=minf(100,p.energy+COUNTER_CHARGE+bonus)
         var name: String=p.name
         if name.is_empty():
             name="P"+str(p.slot+1) if p.peer>0 else "P"+str(p.slot+1)+" · 봇"
         fx(boss.pos,"counter_success",BLUE,name,1.10)
         event("counter")
-    else:
-        damage(p,12*boost)
 
 func special(id,p):
     p.cd[3]=[4.0,4.4,5.2,16.0][p.role]*pow(.75,count_item(p,8))
@@ -250,7 +247,7 @@ func special(id,p):
             fx(p.pos,"ring",GOLD,"",.32,Vector2(102,0),id)
             if boss.pos.distance_to(p.pos)<110+BOSS_HIT_RADIUS-27.0:
                 damage(p,107)
-                stagger(p,9)
+                stagger(p,4)
         1:
             var origin=weapon_origin(p,p.aim)
             for k in range(-3,4):
@@ -283,7 +280,7 @@ func ultimate(p):
             p.barrage=18
         2:
             damage(p,322*amp)
-            stagger(p,33)
+            stagger(p,13)
             fx(boss.pos,"ring",Color("ffabfb"),"",.62,Vector2(127,0),p.peer)
         3:
             boss.chorus=10.0
@@ -502,7 +499,7 @@ func core_step(dt):
             p.inv=0
             p.roll=0
             hurt(p,[38,36,37,35][stage]+4*(core_index-1))
-    boss.stun=minf(100,boss.stun+68.0*safe_members.size()/(party.size()*boss.core.size()))
+    boss.stun=minf(100,boss.stun+30.0*safe_members.size()/(party.size()*boss.core.size()))
     boss.beat+=1
     if boss.beat<boss.core.size():
         start_core_beat()
