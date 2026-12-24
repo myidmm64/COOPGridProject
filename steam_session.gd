@@ -6,7 +6,7 @@ signal invited(lobby_id: int)
 
 const APP_ID=480
 const GAME_TAG="star-grove-raid"
-const PROTOCOL="flight25-steam-4"
+const PROTOCOL="flight25-steam-5"
 const VIRTUAL_PORT=21452
 const SUCCESS=1
 
@@ -102,6 +102,14 @@ func show_invite() -> bool:
         return false
     api.activateGameOverlayInviteDialog(lobby_id)
     return true
+
+func display_name(steam_id: int=0) -> String:
+    if not available:
+        return ""
+    if steam_id==0:
+        return api.getPersonaName()
+    var name: String=api.getFriendPersonaName(steam_id)
+    return "" if name=="[unknown]" else name
 
 func member(steam_id: int) -> bool:
     if lobby_id==0 or steam_id<=0:

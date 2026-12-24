@@ -13,6 +13,8 @@ const GUIDE=["기둥 뒤 초록 영역으로","빛나는 등불로 이동","내 
 const BOSS_HIT_RADIUS=40.0
 const DODGE_COOLDOWN=7.0
 const COUNTER_COOLDOWN=5.0
+const COUNTER_REACH=160.0
+const COUNTER_AIM_DOT=.88
 const BOT_REACTION=[.24,.09,.035]
 const PROJECTILE_LIFT=Vector2(0,-29)
 const RESCUE_RANGE=54
@@ -49,8 +51,9 @@ var last_attack=""
 var core_index = 0
 var rng = RandomNumberGenerator.new()
 
-func add_player(id, role):
-    party[id] = {"role":role, "peer":id, "slot":party.size(), "gear":[], "vote":-1, "won":-1, "energy":0.0}
+func add_player(id, role, display_name=""):
+    var name=display_name.strip_edges().replace("\r"," ").replace("\n"," ").replace("\t"," ").left(24)
+    party[id] = {"name":name, "role":role, "peer":id, "slot":party.size(), "gear":[], "vote":-1, "won":-1, "energy":0.0}
 
 func count_item(p, item):
     return p.gear.count(item)
@@ -218,18 +221,21 @@ func in_aim(p, reach, dot):
 func counter(p):
     p.cd[1]=COUNTER_COOLDOWN
     var boost=1+.4*count_item(p,10)
-    var reach=[90,214,174,153][p.role]
-    var start=weapon_origin(p,p.aim)+PROJECTILE_LIFT
-    fx(start,"bolt",BLUE,"",.17,start+p.aim*reach,p.peer)
+    var origin=p.pos+PROJECTILE_LIFT
+    var reach=COUNTER_REACH+BOSS_HIT_RADIUS-27.0
+    fx(origin+p.aim*13,"bolt",BLUE,"",.17,origin+p.aim*reach,p.peer)
     event("cast")
-    if not in_aim(p,reach,.88):
+    if not in_aim(p,COUNTER_REACH,COUNTER_AIM_DOT):
         return
     if boss.mode=="blue" and direction(p)>.53:
         skill_mode("break",1.55)
         energy(p,30)
         stagger(p,48)
         damage(p,58*boost)
-        fx(boss.pos,"counter_success",BLUE,"",.95)
+        var name: String=p.name
+        if name.is_empty():
+            name="P"+str(p.slot+1) if p.peer>0 else "P"+str(p.slot+1)+" · 봇"
+        fx(boss.pos,"counter_success",BLUE,name,1.10)
         event("counter")
     else:
         damage(p,12*boost)
@@ -741,7 +747,7 @@ func bot_command(p):
         keys|=16
     if boss.mode=="blue" and direction(p)>.53:
         goal=boss.pos+boss.dir*52
-        if boss.time<.55 and dist<[88,212,172,151][p.role]:
+        if boss.time<.55 and dist<=COUNTER_REACH+BOSS_HIT_RADIUS-27.0:
             keys|=2
     if boss.mode in ["cleave","return"] and sweep_hit(p.pos) and boss.time<.14:
         keys|=4

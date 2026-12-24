@@ -711,6 +711,7 @@ func counter_banner():
 		for offset in [Vector2(-1,0),Vector2(1,0),Vector2(0,-1),Vector2(0,1)]:
 			center(position.x+offset.x,position.y+offset.y,"카운터 성공",Color(INK,opacity),20)
 		center(position.x,position.y,"카운터 성공",Color(tint,opacity),20)
+		center(position.x,position.y+25,effect[3],Color(MILK,opacity),12)
 
 func skill_icon(at,p,i):
 	var c=[CLASS[p.role],BLUE,GREEN,CLASS[p.role],GOLD][i]

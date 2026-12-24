@@ -82,7 +82,7 @@ func steam_connected(peer: MultiplayerPeer, hosting: bool):
     net=peer
     if hosting:
         raid.stage=chosen
-        raid.add_player(1,selected)
+        raid.add_player(1,selected,steam_room.display_name())
         screen="run"
         connecting=false
         message=""
@@ -123,11 +123,12 @@ func register(role:int):
     if me!=1 or not net:
         return
     var id=multiplayer.get_remote_sender_id()
-    var valid_member=steam_room.member(net.get_steam_id_for_peer_id(id))
+    var steam_id=int(net.get_steam_id_for_peer_id(id))
+    var valid_member=steam_room.member(steam_id)
     if raid.phase!="lobby" or raid.party.size()>=4 or raid.party.has(id) or not valid_member:
         net.disconnect_peer(id)
         return
-    raid.add_player(id,clampi(role,0,3))
+    raid.add_player(id,clampi(role,0,3),steam_room.display_name(steam_id))
     dirty=true
 
 @rpc("authority","call_remote","unreliable_ordered",1)
@@ -185,7 +186,7 @@ func begin_run(index):
     message=""
 
 func solo():
-    raid.add_player(1,selected)
+    raid.add_player(1,selected,steam_room.display_name())
     begin_run(chosen)
 
 func activate(action):
