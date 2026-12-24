@@ -393,6 +393,11 @@ func strike_warning(h):
 			draw_arc(at,h.size,0,TAU,48,Color("893d42"),4)
 			draw_arc(at,h.size,0,TAU,48,c,2)
 			spark(at,c,5)
+		"annulus":
+			var middle=(h.size+h.width)*.5
+			draw_arc(at,middle,0,TAU,64,Color(RED,.22+.19*f),h.size-h.width)
+			draw_arc(at,h.width,0,TAU,56,c,2)
+			draw_arc(at,h.size,0,TAU,72,c,2)
 		"arc":
 			sector(at,h.dir.angle(),h.width,h.size,RED)
 			sector(at,h.dir.angle(),h.width,maxf(1,h.size*f),c)
@@ -478,49 +483,90 @@ func warnings():
 			sector(b.pos,a,.34,1040,RED)
 			draw_line(b.pos,b.pos+Vector2.from_angle(a)*1050,Color(GOLD,.7),3)
 		draw_circle(b.pos,22,RED)
-	if b.mode=="core" and raid.stage>0:
-		box(0,66,960,400,Color("48273466"))
-		var mine=raid.party[me]
-		if raid.stage==3:
-			draw_arc(Raid.CENTER,118,0,TAU,72,GOLD,2)
-			draw_line(Raid.CENTER,raid.objective(mine),GOLD,6)
-		for i in b.core.size():
-			var pt=b.core[i]
-			var active=i==(mine.slot if raid.stage==2 else b.beat)
-			var col=GREEN if active else PALE
-			if raid.stage==2 and not raid.party.values().any(func(p):return p.slot==i):
-				continue
-			if raid.stage!=2 and i<b.beat:
-				continue
-			if raid.stage!=2 and i>b.beat:
-				draw_dashed_line(b.core[i-1],pt,PALE,2,6)
-			draw_circle(pt,55,Color(col,.38 if active else .09))
-			draw_arc(pt,55,0,TAU,56,col,3 if active else 1)
-			if active:
-				draw_arc(pt,59,-PI/2,-PI/2+TAU*(1-progress),60,GOLD,4)
-			for k in 8:
-				spark(pt+Vector2.from_angle(k*PI/4+anim*.55)*48,col,3)
-			center(pt.x,pt.y-14,("P" if raid.stage==2 else "")+str(i+1),col,20)
-		if mine.hp>0 and not raid.core_safe(mine):
-			draw_dashed_line(mine.pos,raid.objective(mine),GREEN,2,5)
-	elif b.mode=="core":
-		box(0,66,960,400,Color(RED,.28))
-		for rock in b.core:
-			var d=b.pos.direction_to(rock)
-			var start=rock+d*21
-			var end=rock+d*450
-			var n=d.orthogonal()
-			var w=tan(asin(26.0/b.pos.distance_to(rock)))
-			var a=n*w*start.distance_to(b.pos)
-			var c=n*w*end.distance_to(b.pos)
-			draw_colored_polygon(PackedVector2Array([start+a,end+c,end-c,start-a]),Color(GREEN,.53))
-			draw_line(start+a,end+c,GREEN,2)
-			draw_line(start-a,end-c,GREEN,2)
-			draw_circle(rock,26,INK)
-			for j in 4:
-				panel(rock.x-20+j*2,rock.y-18-j*9,40-j*4,17,Color("485673"),BLUE)
-			spark(rock-Vector2(0,32),GOLD,6)
-		draw_arc(b.pos,140*(1-b.time/b.length),0,TAU,80,RED,3)
+	if b.mode=="core":
+		core_warning(area,progress)
+
+func core_pad(at: Vector2, radius: float, color: Color, label: String, progress: float):
+	draw_circle(at,radius,Color(color,.17))
+	draw_arc(at,radius,0,TAU,56,color,2)
+	draw_arc(at,radius+5,-PI/2,-PI/2+TAU*maxf(.001,progress),48,Color(GOLD,.85),2)
+	center(at.x,at.y-13,label,color,18)
+
+func core_warning(area: Rect2, progress: float):
+	var wave=raid.core_wave()
+	var color=[GREEN,PINK,BLUE,GOLD][raid.stage]
+	var mine=raid.party[me]
+	draw_rect(area,Color(RED,.15+.10*progress))
+	match wave.kind:
+		"shelter":
+			for rock in wave.pillars:
+				var d=wave.source.direction_to(rock)
+				var distance=wave.source.distance_to(rock)
+				var half_angle=asin(Raid.Mechanics.PILLAR_RADIUS/distance)
+				var start=distance+20
+				var end=920
+				var shade=PackedVector2Array([wave.source+d.rotated(-half_angle)*start,wave.source+d.rotated(-half_angle)*end,
+					wave.source+d.rotated(half_angle)*end,wave.source+d.rotated(half_angle)*start])
+				var bounds=PackedVector2Array([area.position,Vector2(area.end.x,area.position.y),area.end,Vector2(area.position.x,area.end.y)])
+				for clipped in Geometry2D.intersect_polygons(shade,bounds):
+					draw_colored_polygon(clipped,Color(color,.29))
+					clipped.append(clipped[0])
+					draw_polyline(clipped,color,2)
+				draw_circle(rock,Raid.Mechanics.PILLAR_RADIUS,INK)
+				for j in 4:
+					panel(rock.x-18+j*2,rock.y-14-j*7,36-j*4,14,Color("485673"),BLUE)
+			draw_circle(wave.source,11,INK)
+			spark(wave.source,GOLD,10)
+			draw_arc(wave.source,14+72*progress,0,TAU,48,Color(GOLD,.80),3)
+		"stack":
+			var alive=raid.party.values().filter(func(actor):return actor.hp>0)
+			var gathered=alive.filter(func(actor):return raid.core_safe(actor)).size()
+			core_pad(wave.at,wave.radius,color,"%d/%d"%[gathered,ceili(alive.size()*.6)],progress)
+			for i in 6:
+				spark(wave.at+Vector2.from_angle(i*TAU/6+anim*.8)*(wave.radius*.7),GOLD,2)
+		"spread":
+			for actor in raid.party.values():
+				if actor.hp<=0:
+					continue
+				var col=color.lightened(.35) if actor.slot==mine.slot else Color(color,.46)
+				core_pad(wave.pads[actor.slot],wave.radius,col,"P"+str(actor.slot+1),progress)
+		"lane":
+			var safe_rect=Rect2(area.position.x,wave.axis-wave.width,area.size.x,wave.width*2) if wave.horizontal else Rect2(wave.axis-wave.width,area.position.y,wave.width*2,area.size.y)
+			draw_rect(safe_rect.intersection(area),Color(BLUE,.24))
+			draw_rect(safe_rect.intersection(area),BLUE,false,2)
+			for i in 18:
+				var along=i/17.0
+				var pt=Vector2(lerpf(area.position.x,area.end.x,along),wave.axis) if wave.horizontal else Vector2(wave.axis,lerpf(area.position.y,area.end.y,along))
+				spark(pt,Color(MILK,.44+.28*sin(i-anim*5)),3)
+		"ice_cross":
+			var safe_rect=wave.rect
+			draw_rect(Rect2(area.position.x,safe_rect.position.y,area.size.x,safe_rect.size.y),Color(BLUE,.12))
+			draw_rect(Rect2(safe_rect.position.x,area.position.y,safe_rect.size.x,area.size.y),Color(BLUE,.12))
+			draw_rect(safe_rect,Color(BLUE,.30))
+			draw_rect(safe_rect,BLUE,false,3)
+			spark(safe_rect.get_center(),MILK,8)
+		"clock":
+			var center_at=Raid.CENTER
+			var lo=wave.angle-wave.width
+			var hi=wave.angle+wave.width
+			var outer=Raid.Mechanics.CLOCK_OUTER
+			var inner=Raid.Mechanics.CLOCK_INNER
+			var points=PackedVector2Array()
+			for j in 25:
+				points.append(center_at+Vector2.from_angle(lerpf(lo,hi,j/24.0))*outer)
+			for j in range(24,-1,-1):
+				points.append(center_at+Vector2.from_angle(lerpf(lo,hi,j/24.0))*inner)
+			draw_colored_polygon(points,Color(GOLD,.28))
+			draw_arc(center_at,inner,0,TAU,72,Color(GOLD,.46),1)
+			draw_arc(center_at,outer,0,TAU,72,Color(GOLD,.5),1)
+			draw_arc(center_at,outer,lo,hi,36,GOLD,3)
+			draw_arc(center_at,inner,lo,hi,36,GOLD,3)
+			var hand=Vector2.from_angle(lerpf(lo,hi,progress))
+			draw_line(center_at,center_at+hand*outer,Color(GOLD,.7),2)
+			for echo in wave.echoes:
+				draw_circle(echo,Raid.Mechanics.ECHO_RADIUS,Color(RED,.3))
+				draw_arc(echo,Raid.Mechanics.ECHO_RADIUS,0,TAU,48,RED,2)
+				spark(echo,RED,6)
 
 func boss_art():
 	var b=raid.boss
@@ -650,7 +696,7 @@ func combatants():
 
 func particles():
 	for e in raid.effects:
-		if e[1]=="counter_success":
+		if e[1]=="counter_success" or (e[1]=="core_ok" and e[8]!=me):
 			continue
 		var pos=e[0]
 		var t=1-e[4]/e[5]
@@ -842,8 +888,10 @@ func hud():
 
 	if boss.mode=="core":
 		var hint_y=47
-		panel(216,hint_y,208,21,Color("151827f5"),GOLD)
-		center(320,hint_y+2,Raid.GUIDE[raid.stage],GOLD,11)
+		panel(204,hint_y,232,35,Color("151827f5"),GOLD)
+		center(320,hint_y+1,"%s  %d/%d"%[Raid.Mechanics.CORE_NAMES[raid.stage],boss.beat+1,boss.core.size()],GOLD,11)
+		center(320,hint_y+15,raid.core_wave().hint,MILK,10)
+		bar(216,hint_y+30,208,3,boss.time/boss.length,GOLD)
 	party_hud()
 
 func rewards():

@@ -9,7 +9,7 @@ const SKILLS = [
     ["섬광탄", "빛의 종", "진격의 노래", "별빛 낙인", "새벽의 합창", "8초간 파티 피해 +22%", "평타 적중 시 4초간 받는 피해 +8%", "10초간 파티 피해 +35% · 빛의 일격"]
 ]
 const NAMES = ["고목의 파수꾼 · 브론","달빛 나방 · 루네","빙화 여우 · 설아","시간의 눈 · 오르"]
-const GUIDE=["기둥 뒤 초록 영역으로","빛나는 등불로 이동","내 번호의 얼음꽃으로","금빛 시곗바늘 따라 이동"]
+const Mechanics=preload("res://boss_mechanics.gd")
 const BOSS_HIT_RADIUS=40.0
 const DODGE_COOLDOWN=7.0
 const COUNTER_COOLDOWN=5.0
@@ -461,67 +461,51 @@ func core_start():
     bullets.clear()
     zones.clear()
     boss.pos=CENTER
-    boss.core=[Vector2(330,290),Vector2(630,290)] if core_index==1 else [Vector2(360,255),Vector2(600,325)]
-    skill_mode("core",5.3)
     boss.beat=0
-    boss.turn=1 if core_index==1 else -1
-    if stage==1:
-        boss.core=[Vector2(335,180),Vector2(480,360),Vector2(625,180)]
-        if core_index==2:
-            boss.core.reverse()
-        skill_mode("core",5.4)
-    elif stage==2:
-        boss.core=[Vector2(325,175),Vector2(635,175),Vector2(635,350),Vector2(325,350)]
-        if core_index==2:
-            boss.core.reverse()
-        skill_mode("core",6.0)
-    elif stage==3:
-        boss.core=[]
-        for i in 4:
-            boss.core.append(CENTER+Vector2.from_angle(i*PI*.5*boss.turn)*118)
-        skill_mode("core",5.2)
+    var flip=1 if rng.randi_range(0,1)==1 else -1
+    boss.core=Mechanics.build(stage,core_index==2,flip)
+    start_core_beat()
     event("alarm")
 
+func start_core_beat():
+    var wave=core_wave()
+    if wave.kind=="clock" and wave.record and boss.beat>0:
+        var previous_wave=boss.core[boss.beat-1]
+        for actor in party.values():
+            if actor.hp>0 and Mechanics.safe(previous_wave,actor):
+                wave.echoes.append(actor.pos)
+    skill_mode("core",wave.time)
+
+func core_wave() -> Dictionary:
+    return boss.core[boss.beat]
+
 func objective(p):
-    if stage==0:
-        var a=boss.core[0]
-        var b=boss.core[1]
-        var rock=a if p.pos.distance_to(a)<p.pos.distance_to(b) else b
-        return rock+CENTER.direction_to(rock)*88
-    return boss.core[p.slot if stage==2 else boss.beat]
+    return Mechanics.target(core_wave(),p,field())
 
 func core_safe(p):
-    return sheltered(p.pos) if stage==0 else p.pos.distance_to(objective(p))<=55
-
-# The shockwave is blocked by the actual circular pillar, viewed from the boss.
-func sheltered(at):
-    for rock in boss.core:
-        var near=Geometry2D.get_closest_point_to_segment(rock,CENTER,at)
-        if near.distance_to(rock)<=26 and at.distance_to(CENTER)>rock.distance_to(CENTER)+20:
-            return true
-    return false
+    return Mechanics.safe(core_wave(),p)
 
 func core_step(dt):
     boss.time-=dt
     if boss.time>0:
         return
-    var safe=0
-    for p in party.values():
-        if p.hp<=0:
-            continue
-        if core_safe(p):
-            safe+=1
-            energy(p,28.0/(boss.core.size() if stage in [1,3] else 1))
-            fx(p.pos,"text",MINT,"기믹 성공",.8)
+    var wave=core_wave()
+    var alive=party.values().filter(func(p):return p.hp>0)
+    var safe_members=alive.filter(func(p):return Mechanics.safe(wave,p))
+    if wave.kind=="stack" and safe_members.size()<ceili(alive.size()*.6):
+        safe_members.clear()
+    for p in alive:
+        if safe_members.has(p):
+            energy(p,30.0/boss.core.size())
+            fx(p.pos,"core_ok",MINT,"기믹 성공",.55,Vector2.ZERO,p.peer)
         else:
             p.inv=0
             p.roll=0
-            hurt(p,[65,34,60,28][stage])
-    var beats=boss.core.size() if stage in [1,3] else 1
-    boss.stun=minf(100,boss.stun+65.0*safe/(party.size()*beats))
+            hurt(p,[38,36,37,35][stage]+4*(core_index-1))
+    boss.stun=minf(100,boss.stun+68.0*safe_members.size()/(party.size()*boss.core.size()))
     boss.beat+=1
-    if boss.beat<beats:
-        skill_mode("core",2.4 if stage==1 else 1.85)
+    if boss.beat<boss.core.size():
+        start_core_beat()
         event("cast")
         return
     if stage==0:
@@ -531,7 +515,7 @@ func core_step(dt):
     boss.core.clear()
     fx(CENTER,"ring",GOLD,"",.55,Vector2(500,0))
     skill_mode("break",1.65)
-    event("counter" if safe else "alarm")
+    event("counter" if not safe_members.is_empty() else "alarm")
 
 func sweep_hit(pos):
     var delta=pos-boss.pos
@@ -585,6 +569,9 @@ func strikes_step(dt):
                     boss.dir=h.dir
             "disc":
                 fx(h.at,"ring",RED,"",.29,Vector2(h.size,0))
+            "annulus":
+                fx(h.at,"ring",RED,"",.31,Vector2(h.size,0))
+                fx(h.at,"ring",GOLD,"",.31,Vector2(h.width,0))
             "arc":
                 fx(h.at,"cut",GOLD,"",.31,h.dir*h.size,0,h.width)
 
