@@ -10,6 +10,7 @@ const SKILLS = [
 ]
 const NAMES = ["고목의 파수꾼 · 브론","달빛 나방 · 루네","빙화 여우 · 설아","시간의 눈 · 오르"]
 const GUIDE=["기둥 뒤 초록 영역으로","빛나는 등불로 이동","내 번호의 얼음꽃으로","금빛 시곗바늘 따라 이동"]
+const PROJECTILE_LIFT=Vector2(0,-29)
 const RESCUE_RANGE=54
 const RESCUE_TIME=2.4
 const GEARS = [
@@ -45,7 +46,7 @@ var core_index = 0
 var rng = RandomNumberGenerator.new()
 
 func add_player(id, role):
-    party[id] = {"role":role, "slot":party.size(), "gear":[], "vote":-1, "won":-1, "energy":0.0}
+    party[id] = {"role":role, "peer":id, "slot":party.size(), "gear":[], "vote":-1, "won":-1, "energy":0.0}
 
 func dodge_cooldown(p):
     return 1.45*pow(.7,count_item(p,7))
@@ -67,7 +68,7 @@ func start(n):
     events.clear()
     var hp = roundf(13900 * (1.0 + (party.size()-1)*1.45))
     boss = {"pos":CENTER,"dir":Vector2.LEFT,"hp":hp,"max":hp,"stun":0.0,
-        "mode":"rest","time":1.05,"length":1.05,"flash":0.0,"target":Vector2.ZERO,
+        "mode":"rest","time":1.05,"length":1.05,"flash":0.0,"flash_owner":0,"target":Vector2.ZERO,
         "beat":0,"angle":0.0,"turn":1,"strikes":[],"core":[],"mark":0.0,"song":0.0,"chorus":0.0,"edge":0,"elapsed":0.0,"seq":0}
     var i = 0
     for id in party:
@@ -76,7 +77,7 @@ func start(n):
         p.merge({"damage":0,"energy":0.0,"pos":SPAWN[i],"slot":i,"hp":life,"max":life,"aim":Vector2.RIGHT,
             "cd":[0.0,0.0,0.0,0.0],"roll":0.0,"roll_dir":Vector2.ZERO,
             "inv":0.0,"flash":0.0,"swing":0.0,
-            "cast":0.0,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
+            "cast":0.0,"strike_aim":Vector2.RIGHT,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
             "vote":-1,"won":-1},true)
         i += 1
 
@@ -95,8 +96,8 @@ func read_state(s):
     timer = s[8]
     clock = s[9]
 
-func fx(pos, kind, tint, value="", life=0.43, end=Vector2.ZERO):
-    effects.append([pos,kind,tint,value,life,life,end])
+func fx(pos, kind, tint, value="", life=0.43, end=Vector2.ZERO, owner=0, spread=0.0):
+    effects.append([pos,kind,tint,value,life,life,end,spread,owner])
     if effects.size()>48:
         effects.pop_front()
 
@@ -167,10 +168,11 @@ func damage(p, amount, basic=false):
     p.damage+=mini(int(hit),int(boss.hp))
     boss.hp = maxf(0,boss.hp-hit)
     boss.flash=.083
+    boss.flash_owner=p.peer
     energy(p,minf(6,amount*.145))
     var color = GOLD if back or boss.mode=="groggy" else Color.WHITE
     var at = boss.pos+Vector2(rng.randf_range(-20,20),-21)
-    fx(at,"hit",color,str(int(hit)),.45)
+    fx(at,"hit",color,str(int(hit)),.45,Vector2.ZERO,p.peer)
     event("hit")
 
 func hurt(p, amount):
@@ -194,7 +196,19 @@ func hurt(p, amount):
         p.roll=0
 
 func launch(pos, velocity, owner, power, kind, life=1.55):
-    bullets.append([pos,velocity,owner,power,kind,life])
+    bullets.append([pos,velocity,owner,power,kind,life,pos])
+
+func weapon_origin(p, aim: Vector2) -> Vector2:
+    var facing=-1 if aim.x<0 else 1
+    var hand=Vector2([13,14,14,14][p.role]*1.25*facing,[0,1,1,-2][p.role])
+    return Vector2(p.pos.x,maxf(p.pos.y,162))+hand
+
+func launch_player(p, aim: Vector2, speed: float, power: float, kind: String, target=null):
+    var origin=weapon_origin(p,aim)
+    var direction=aim if target==null else origin.direction_to(target)
+    if direction==Vector2.ZERO:
+        direction=aim
+    launch(origin,direction*speed,p.peer,power,kind)
 
 func in_aim(p, reach, dot):
     var delta=boss.pos-p.pos
@@ -203,7 +217,8 @@ func in_aim(p, reach, dot):
 func counter(p):
     p.cd[1]=2.45*pow(.6,count_item(p,10))
     var reach=[90,214,174,153][p.role]
-    fx(p.pos,"bolt",BLUE,"",.23,p.pos+p.aim*reach)
+    var start=weapon_origin(p,p.aim)+PROJECTILE_LIFT
+    fx(start,"bolt",BLUE,"",.17,start+p.aim*reach,p.peer)
     event("cast")
     if not in_aim(p,reach,.88):
         return
@@ -212,7 +227,7 @@ func counter(p):
         energy(p,30)
         stagger(p,48)
         damage(p,58)
-        fx(boss.pos,"text",BLUE,"카운터!",.95)
+        fx(boss.pos,"text",BLUE,"카운터!",.95,Vector2.ZERO,p.peer)
         event("counter")
     else:
         damage(p,12)
@@ -224,42 +239,44 @@ func special(id,p):
         0:
 
 
-            fx(p.pos,"ring",GOLD,"",.32,Vector2(102,0))
+            fx(p.pos,"ring",GOLD,"",.32,Vector2(102,0),id)
             if boss.pos.distance_to(p.pos)<110:
                 damage(p,107)
                 stagger(p,9)
         1:
+            var origin=weapon_origin(p,p.aim)
             for k in range(-3,4):
-                launch(p.pos,p.aim.rotated(k*.089)*399,id,24,"arrow")
+                launch(origin,p.aim.rotated(k*.089)*399,id,24,"arrow")
         2:
             var dist=clampf(boss.pos.distance_to(p.pos),36,246)
             zones.append([p.pos+p.aim*dist,72,.52,.52,0,id])
         3:
             boss.song=8.0
             for ally in party.values():
-                fx(ally.pos,"ring",MINT,"",.7,Vector2(42,0))
+                fx(ally.pos,"ring",MINT,"",.7,Vector2(42,0),id)
 
 func ultimate(p):
     p.energy=0
     p.cutin=1.35
+    p.strike_aim=p.aim
     for i in 3:
-        fx(p.pos,"ring",[BLUE,MINT,Color("cd92eb"),GOLD][p.role],"",.4+i*.18,Vector2(70+i*35,0))
+        fx(p.pos,"ring",[BLUE,MINT,Color("cd92eb"),GOLD][p.role],"",.4+i*.18,Vector2(70+i*35,0),p.peer)
     var amp=1+.4*count_item(p,11)
     event("ult")
-    fx(p.pos,"text",GOLD,SKILLS[p.role][4],.95)
-    fx(p.pos,"ring",GOLD,"",.63,Vector2(215,0))
+    fx(p.pos,"text",GOLD,SKILLS[p.role][4],.95,Vector2.ZERO,p.peer)
+    fx(p.pos,"ring",GOLD,"",.63,Vector2(215,0),p.peer)
     match p.role:
         0:
 
 
-            fx(p.pos,"bolt",GOLD,"",.5,boss.pos)
+            fx(weapon_origin(p,p.aim)+PROJECTILE_LIFT,"bolt",GOLD,"",.5,boss.pos+PROJECTILE_LIFT,p.peer)
             damage(p,355*amp)
         1:
             p.barrage=18
         2:
             damage(p,322*amp)
             stagger(p,33)
-            fx(boss.pos,"ring",Color("ffabfb"),"",.62,Vector2(127,0))
+            fx(boss.pos,"ring",Color("ffabfb"),"",.62,Vector2(127,0),p.peer)
         3:
             boss.chorus=10.0
             damage(p,218*amp)
@@ -288,29 +305,35 @@ func player_step(id,p,cmd,dt):
     if p.barrage>0 and p.volley==0:
         p.barrage-=1
         p.volley=.075
-        launch(p.pos,(boss.pos-p.pos).normalized()*460,id,21*(1+.4*count_item(p,11)),"star")
+        launch_player(p,p.pos.direction_to(boss.pos),460,21*(1+.4*count_item(p,11)),"star",boss.pos)
     if keys&2 and p.cd[1]<=0:
+        p.strike_aim=p.aim
         p.cast=.34
         counter(p)
     if keys&8 and p.cd[3]<=0:
+        p.strike_aim=p.aim
         p.cast=.5
         special(id,p)
     if keys&16 and p.energy>=100:
         ultimate(p)
     if keys&1 and p.cd[0]<=0:
         p.cd[0]=[.38,.235,.52,.37][p.role]/(1+.25*count_item(p,4))
+        p.strike_aim=p.aim
         p.swing=.17
         if p.role==0:
+            fx(weapon_origin(p,p.aim)+PROJECTILE_LIFT,"slash",MINT,"",.17,p.aim*42,id)
             if in_aim(p,83,.18):
                 damage(p,34,true)
         else:
-            launch(p.pos,p.aim*[0,450,288,326][p.role],id,[0,14,43,26][p.role],["","arrow","magic","seed"][p.role])
+            var target=cmd[3] if cmd.size()>3 else boss.pos
+            launch_player(p,p.aim,[0,450,288,326][p.role],[0,14,43,26][p.role],["","arrow","magic","seed"][p.role],target)
         event("swing")
 
 func update_objects(dt):
     for i in range(bullets.size()-1,-1,-1):
         var shot=bullets[i]
         shot[5]-=dt
+        var previous=shot[0]
         shot[0]+=shot[1]*dt
         var spent=shot[5]<=0 or not Rect2(8,60,944,410).has_point(shot[0])
         if shot[2]==0:
@@ -318,7 +341,7 @@ func update_objects(dt):
                 if p.hp>0 and shot[0].distance_to(p.pos)<11:
                     hurt(p,shot[3])
                     spent=true
-        elif party.has(shot[2]) and shot[0].distance_to(boss.pos)<27:
+        elif party.has(shot[2]) and boss.pos.distance_to(Geometry2D.get_closest_point_to_segment(boss.pos,previous,shot[0]))<27:
             damage(party[shot[2]],shot[3],shot[4] in ["arrow","magic","seed"] and shot[3]!=24)
             spent=true
         if spent:
@@ -335,8 +358,8 @@ func update_objects(dt):
                     hurt(p,21+stage)
         elif party.has(z[5]) and z[0].distance_to(boss.pos)<z[1]+18:
             damage(party[z[5]],136)
-        fx(z[0],"burst",GOLD,"",.46)
-        fx(z[0],"ring",RED if z[5]==0 else BLUE,"",.24,Vector2(z[1],0))
+        fx(z[0],"burst",GOLD,"",.46,Vector2.ZERO,z[5])
+        fx(z[0],"ring",RED if z[5]==0 else BLUE,"",.24,Vector2(z[1],0),z[5])
         zones.remove_at(i)
 
 func ring_zone(at,radius,delay,inner=0):
@@ -555,8 +578,7 @@ func strikes_step(dt):
             "disc":
                 fx(h.at,"ring",RED,"",.29,Vector2(h.size,0))
             "arc":
-                fx(h.at,"cut",GOLD,"",.31,h.dir*h.size)
-                effects.back().append(h.width)
+                fx(h.at,"cut",GOLD,"",.31,h.dir*h.size,0,h.width)
 
 func boss_step(dt):
     for key in ["flash","mark","song","chorus"]:

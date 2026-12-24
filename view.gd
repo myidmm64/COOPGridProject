@@ -27,6 +27,8 @@ const UI_SCALE=2.0
 const ARENA_SCALE=4.0/3.0
 const ARENA_VIEW=Transform2D(0,Vector2.ONE*ARENA_SCALE,0,Vector2.ZERO)
 const PLAYER_SCALE=1.25
+const ALLY_EFFECTS=[0.0,.25,.4,.65,1.0]
+var ally_effect_level=2
 const BOSS_SCALES=[1.70,1.88,1.80,1.66]
 var factor=UI_SCALE
 var drawing_arena=false
@@ -322,7 +324,8 @@ func guide():
     for i in guide_rows.size():
         text_at(80,76+i*23,guide_rows[i][0],GREEN)
         text_at(155,76+i*23,guide_rows[i][1],MILK)
-    button(243,292,154,30,"닫기   F1","help",true)
+    button(92,292,240,30,"아군 스킬 표시  %d%%"%roundi(100*ALLY_EFFECTS[ally_effect_level]),"ally_effects")
+    button(378,292,154,30,"닫기   F1","help",true)
 
 func sector(pos,angle,spread,radius,tint):
     var points=PackedVector2Array([pos])
@@ -368,6 +371,9 @@ func strike_warning(h):
                 draw_dashed_line(at+d*9,at+d*142,Color(c,.8),2,6)
                 draw_circle(at+d*(18+f*72),4,c)
 
+func effect_opacity(owner: int) -> float:
+    return 1.0 if owner==0 or owner==me else ALLY_EFFECTS[ally_effect_level]
+
 func warnings():
     var b=raid.boss
     var area=raid.field()
@@ -380,6 +386,9 @@ func warnings():
     for h in b.strikes:
         strike_warning(h)
     for z in raid.zones:
+        var opacity=effect_opacity(z[5])
+        if opacity<=0:
+            continue
         var tint=RED if z[5]==0 else BLUE
         var r=z[1]
         if z[4]>0:
@@ -387,9 +396,9 @@ func warnings():
             draw_circle(z[0],z[4],Color(GREEN,.27))
             draw_arc(z[0],z[4],0,TAU,70,GREEN,2)
         else:
-            draw_circle(z[0],r,Color(tint,.18))
-            draw_circle(z[0],r*(1-z[2]/z[3]),Color(tint,.23))
-            draw_arc(z[0],r,0,TAU,54,tint,2)
+            draw_circle(z[0],r,Color(tint,.18*opacity))
+            draw_circle(z[0],r*(1-z[2]/z[3]),Color(tint,.23*opacity))
+            draw_arc(z[0],r,0,TAU,54,Color(tint,opacity),2)
     if b.mode=="blue" or b.mode=="rush":
         var normal=b.dir.orthogonal()*31
         draw_colored_polygon(PackedVector2Array([b.pos+normal,b.target+normal,b.target-normal,b.pos-normal]),Color("4481cb78"))
@@ -494,7 +503,7 @@ func boss_art():
     draw_circle(Vector2.ZERO,34,Color("12152794"))
     layer(factor)
     var scale_factor=BOSS_SCALES[raid.stage]
-    var color=Color(1.45,1.16,1.2) if b.flash>.04 else Color.WHITE
+    var color=Color.WHITE.lerp(Color(1.45,1.16,1.2),effect_opacity(b.flash_owner)) if b.flash>.04 else Color.WHITE
     var rot=sin(anim*3)*.014
     var offset=Vector2(0,-13+sin(anim*4)*2)
     if b.mode=="groggy":
@@ -578,12 +587,7 @@ func combatants():
         for j in 4:
             var t=fposmod(anim*.88+j*.25,1.)
             spark(at+Vector2(16*cos(wave+j*4),4-t*23),Color(c,.65*(1-t)),1.5)
-        pilot.draw_pose(self,p.role,hover,PLAYER_SCALE,p.aim,wave,Color.WHITE,true)
-        if pilot.thrust>.01 and p.role==0:
-            var a=p.aim.angle()
-            for j in 3:
-                var side=-1 if j==1 else 1
-                draw_arc(hover+p.aim.orthogonal()*side*6,39+j*5,a-1.12+side*.32,a+1.12+side*.32,20,Color([MILK,c,BLUE][j],pilot.thrust*.88),3-j*.75)
+        pilot.draw_pose(self,p.role,hover,PLAYER_SCALE,pilot.pose_aim(p),wave,Color.WHITE,true)
         bar(at.x-15,at.y+15,30,4,float(p.hp)/p.max,c)
         if raid.party.size()>1:
             var upper_limit=218 if raid.party.values().any(func(member):return member.cutin>0) else 139
@@ -591,36 +595,46 @@ func combatants():
             rounded(at.x-11,yy,22,15,Color("0a0815c7"))
             center(at.x,yy+1,"P"+str(p.slot+1),MILK if id==me else c,10)
     for shot in raid.bullets:
-        var pos=shot[0]
         var enemy=shot[2]==0
-        if not enemy:
-            pos.y-=32*clampf((1.55-shot[5])*-4+1,0,1)
+        var opacity=effect_opacity(shot[2])
+        if opacity<=0:
+            continue
+        var pos=shot[0]+(Vector2.ZERO if enemy else Raid.PROJECTILE_LIFT)
         var c=[RED,PINK,BLUE,GOLD][raid.stage] if enemy else {"arrow":GREEN,"magic":Color("9e74b5"),"star":GOLD,"seed":PINK}.get(shot[4],BLUE)
         var d=shot[1].normalized()
         var size=7 if enemy else 4
-        draw_line(pos,pos-d*17,Color(c,.18),size)
-        draw_line(pos,pos-d*14,c,2)
+        var distance=shot[0].distance_to(shot[6])
+        draw_line(pos,pos-d*minf(distance,17),Color(c,.18*opacity),size)
+        draw_line(pos,pos-d*minf(distance,14),Color(c,opacity),2)
         if enemy:
             draw_circle(pos,size+3,RED)
         else:
-            spark(pos,Color(c,.45),size+4)
-        draw_circle(pos,size+1,INK)
+            spark(pos,Color(c,.45*opacity),size+4)
+        draw_circle(pos,size+1,Color(INK,opacity))
         var n=d.orthogonal()*size
-        draw_colored_polygon(PackedVector2Array([pos+d*size*1.8,pos+n,pos-d*size*1.8,pos-n]),c)
-        draw_line(pos-d*size,pos+d*size,MILK,2)
+        draw_colored_polygon(PackedVector2Array([pos+d*size*1.8,pos+n,pos-d*size*1.8,pos-n]),Color(c,opacity))
+        draw_line(pos-d*size,pos+d*size,Color(MILK,opacity),2)
 
 func particles():
     for e in raid.effects:
         var pos=e[0]
         var t=1-e[4]/e[5]
-        var c=Color(e[2],clampf(2-2*t,0,1))
+        var opacity=effect_opacity(e[8])
+        if opacity<=0:
+            continue
+        var c=Color(e[2],clampf(2-2*t,0,1)*opacity)
         if e[1]=="laser":
-            draw_line(pos,e[6],Color(c,.23*(1-t)),19*(1-t))
+            draw_line(pos,e[6],Color(c,.23*(1-t)*opacity),19*(1-t))
             draw_line(pos,e[6],c,8*(1-t))
             draw_line(pos,e[6],Color(MILK,c.a),2)
         if e[1]=="cut":
             var a=e[6].angle()
             draw_arc(pos,e[6].length()*(.82+.18*t),a-e[7],a+e[7],40,c,8*(1-t))
+        if e[1]=="slash":
+            var angle=e[6].angle()
+            var alpha=sin(PI*t)*opacity
+            draw_arc(pos,40,angle-1.1,angle+.92,28,Color(c,alpha),3)
+            draw_arc(pos+e[6].orthogonal().normalized()*5,33,angle-.68,angle+1.0,24,Color(MILK,alpha*.7),2)
         if e[1]=="sweep":
             draw_arc(pos,165+t*26,e[6].angle()-1.38,e[6].angle()+1.38,48,c,10*(1-t))
         if e[1]=="bolt":
@@ -632,7 +646,7 @@ func particles():
                 var d=Vector2.from_angle(i*TAU/12+.35*t)
                 var at=pos+d*(12+42*t)
                 match raid.stage:
-                    0: box(at.x,at.y-24*sin(PI*t),5,5,Color(theme,1-t))
+                    0: box(at.x,at.y-24*sin(PI*t),5,5,Color(theme,(1-t)*opacity))
                     1: spark(at,Color(theme,1-t),5*(1-t))
                     2: draw_line(at,at+d*17,Color(theme,1-t),3)
                     3: draw_line(at,at+d.orthogonal()*9,Color(theme,1-t),2)
@@ -640,7 +654,7 @@ func particles():
             draw_arc(pos,maxf(1,e[6].x*t),0,TAU,60,c,4*(1-t))
         if e[1]=="hit":
             if t<.25:
-                spark(pos,Color(MILK,1-t*4),12)
+                spark(pos,Color(MILK,(1-t*4)*opacity),12)
             for i in 7:
                 var d=Vector2.from_angle(i*TAU/7+t)
                 draw_line(pos+d*t*31,pos+d*(t*31+12*(1-t)),c,1.4)

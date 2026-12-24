@@ -15,6 +15,9 @@ var down=0.0
 var trail=[]
 var phase=0.0
 
+func pose_aim(p) -> Vector2:
+    return p.strike_aim if p.swing>0 or p.cast>0 or p.cutin>.85 else p.aim
+
 func advance(p,dt,cleared=false):
     phase+=dt*3.35
     var rate=1-exp(-dt*14)
@@ -22,8 +25,13 @@ func advance(p,dt,cleared=false):
     last=p.pos
     var speed=delta/(119*dt) if delta.length()<20 else Vector2.ZERO
     travel=travel.lerp(speed.limit_length(1.6),rate)
-    var side=signf(p.aim.x)
-    var turning=absf(p.aim.x)>.09 and side!=facing and p.hp>0
+    var aim=pose_aim(p)
+    var side=-1 if aim.x<0 else 1
+    var attacking=p.swing>0 or p.cast>0 or p.cutin>.85
+    if attacking and p.hp>0:
+        facing=side
+        turn=0.
+    var turning=absf(aim.x)>.09 and side!=facing and p.hp>0
     turn=move_toward(turn,1. if turning else 0.,dt*22)
     if turning and turn>=1.:
         facing=side

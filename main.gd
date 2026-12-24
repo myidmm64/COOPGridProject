@@ -12,6 +12,9 @@ var released_for=0.0
 
 func _ready():
     art.build()
+    var config=ConfigFile.new()
+    if config.load("user://display.cfg")==OK:
+        ally_effect_level=clampi(int(config.get_value("combat","ally_effect_level",2)),0,ALLY_EFFECTS.size()-1)
     steam_room.setup()
     steam_room.failed.connect(steam_failure)
     steam_room.ready_to_connect.connect(steam_connected)
@@ -149,12 +152,12 @@ func receive_audio(events:Array):
         impact(key)
 
 @rpc("any_peer","call_remote","unreliable_ordered",3)
-func move_remote(move:Vector2,aim:Vector2,attack:bool):
+func move_remote(move:Vector2,aim:Vector2,attack:bool,target:Vector2):
     var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or not move.is_finite() or not aim.is_finite():
+    if me!=1 or not raid.party.has(id) or not move.is_finite() or not aim.is_finite() or not target.is_finite():
         return
     var old=input_by_id.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
-    input_by_id[id]=[move.limit_length(),aim.normalized(),(old[2]&30)|int(attack)]
+    input_by_id[id]=[move.limit_length(),aim.normalized(),(old[2]&30)|int(attack),target.clamp(Vector2(-64,-64),Vector2(1024,600))]
 
 @rpc("any_peer","call_remote","reliable")
 func action_remote(action:int,aim:Vector2,move:Vector2):
@@ -165,7 +168,7 @@ func action_remote(action:int,aim:Vector2,move:Vector2):
         raid.vote(id,action-64)
     elif raid.phase=="battle" and action in [2,4,8,16]:
         var old=input_by_id.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
-        input_by_id[id]=[move.limit_length(),aim.normalized(),old[2]|action]
+        input_by_id[id]=[move.limit_length(),aim.normalized(),old[2]|action,old[3] if old.size()>3 else null]
 
 func begin_run(index):
     pilots.clear()
@@ -228,15 +231,22 @@ func activate(action):
             "resume": confirm_leave=false
             "mute": sound.enabled=not sound.enabled
             "help": help=not help
+            "ally_effects":
+                ally_effect_level=(ally_effect_level+1)%ALLY_EFFECTS.size()
+                var config=ConfigFile.new()
+                config.load("user://display.cfg")
+                config.set_value("combat","ally_effect_level",ally_effect_level)
+                config.save("user://display.cfg")
 
 func controls():
     var movement=Vector2(
         int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),
         int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))).normalized()
-    var aim=raid.party[me].pos.direction_to(screen_to_arena(get_local_mouse_position()))
+    var pointer=screen_to_arena(get_local_mouse_position())
+    var aim=raid.party[me].pos.direction_to(pointer)
     if aim==Vector2.ZERO:
         aim=Vector2.RIGHT
-    return [movement,aim,int(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))|pending]
+    return [movement,aim,int(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))|pending,pointer-Raid.PROJECTILE_LIFT]
 
 func _input(e):
     if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
@@ -330,12 +340,12 @@ func _physics_process(dt):
     if screen!="run":
         return
     sync_left-=dt
-    var command=[Vector2.ZERO,Vector2.RIGHT,0]
+    var command=[Vector2.ZERO,Vector2.RIGHT,0,Vector2.ZERO]
     if raid.phase=="battle" and not (confirm_leave or help or ui_lock):
         command=controls()
     if me!=1:
         if sync_left<=0 and raid.phase=="battle":
-            move_remote.rpc_id(1,command[0],command[1],bool(command[2]&1))
+            move_remote.rpc_id(1,command[0],command[1],bool(command[2]&1),command[3])
             pending=0
             sync_left=SEND_INTERVAL
         return
