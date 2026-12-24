@@ -1,6 +1,5 @@
 extends "res://view.gd"
 
-const PORT=16542
 const SEND_INTERVAL=1.0/30.0
 var net:MultiplayerPeer
 var input_by_id={}
@@ -27,10 +26,6 @@ func _ready():
     multiplayer.connected_to_server.connect(connected)
     multiplayer.server_disconnected.connect(disconnected)
     multiplayer.connection_failed.connect(disconnected)
-    for ip in IP.get_local_addresses():
-        if ip.begins_with("192.168.") or ip.begins_with("10.") or ip.begins_with("172."):
-            local_ip=ip
-            break
     queue_redraw()
 
 func to_title():
@@ -106,32 +101,6 @@ func start_steam(hosting: bool):
         connection_timer=25.0
         message="Steam 로비에 연결 중…"
 
-func host():
-    net=ENetMultiplayerPeer.new()
-    if net.create_server(PORT,3)!=OK:
-        net=null
-        message="방 생성 실패 · UDP 16542 사용 여부를 확인하세요."
-        return
-    multiplayer.multiplayer_peer=net
-    raid.stage=chosen
-    raid.add_player(1,selected)
-    screen="run"
-    message=""
-
-func join():
-    if not address.is_valid_ip_address():
-        message="올바른 IP 주소를 입력하세요."
-        return
-    net=ENetMultiplayerPeer.new()
-    if net.create_client(address,PORT)!=OK:
-        net=null
-        message="연결을 시작할 수 없어요."
-        return
-    multiplayer.multiplayer_peer=net
-    connecting=true
-    connection_timer=7.0
-    message="연결 중…"
-
 func connected():
     me=multiplayer.get_unique_id()
     register.rpc_id(1,selected)
@@ -153,9 +122,7 @@ func register(role:int):
     if me!=1 or not net:
         return
     var id=multiplayer.get_remote_sender_id()
-    var valid_member=true
-    if steam_room.lobby_id!=0:
-        valid_member=steam_room.member(net.get_steam_id_for_peer_id(id))
+    var valid_member=steam_room.member(net.get_steam_id_for_peer_id(id))
     if raid.phase!="lobby" or raid.party.size()>=4 or raid.party.has(id) or not valid_member:
         net.disconnect_peer(id)
         return
@@ -236,9 +203,6 @@ func activate(action):
             "solo": solo()
             "prev": bot_count=posmod(bot_count-1,4)
             "next": bot_count=(bot_count+1)%4
-            "network":
-                screen="network"
-                message=""
             "steam_menu":
                 screen="steam"
                 message=""
@@ -254,12 +218,6 @@ func activate(action):
             "steam_copy":
                 DisplayServer.clipboard_set(str(steam_room.lobby_id))
                 message="Steam 로비 ID를 복사했습니다."
-            "host": host()
-            "join":
-                screen="address"
-                address=""
-                message=""
-            "connect": join()
             "start": begin_run(chosen)
             "retry": begin_run(raid.stage)
             "again": begin_run(raid.stage)
@@ -289,7 +247,7 @@ func _input(e):
         if e.keycode==KEY_ESCAPE:
             if help:
                 help=false
-            elif screen in ["address","steam","network"] or raid.phase=="lobby":
+            elif screen=="steam" or raid.phase=="lobby":
                 to_title()
             else:
                 confirm_leave=not confirm_leave
@@ -303,16 +261,6 @@ func _input(e):
                 steam_address=DisplayServer.clipboard_get().strip_edges().left(19)
             elif e.unicode in range(48,58):
                 steam_address=(steam_address+String.chr(e.unicode)).left(19)
-            return
-        if screen=="address" and not connecting:
-            if e.keycode==KEY_BACKSPACE:
-                address=address.left(-1)
-            elif e.keycode==KEY_ENTER:
-                join()
-            elif e.ctrl_pressed and e.keycode==KEY_V:
-                address=DisplayServer.clipboard_get().strip_edges().left(45)
-            elif e.unicode in range(48,58) or e.unicode==46:
-                address=(address+String.chr(e.unicode)).left(45)
             return
         if e.keycode==KEY_F1:
             help=not help
