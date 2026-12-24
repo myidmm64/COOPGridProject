@@ -10,14 +10,18 @@ const SKILLS = [
 ]
 const NAMES = ["고목의 파수꾼 · 브론","달빛 나방 · 루네","빙화 여우 · 설아","시간의 눈 · 오르"]
 const GUIDE=["기둥 뒤 초록 영역으로","빛나는 등불로 이동","내 번호의 얼음꽃으로","금빛 시곗바늘 따라 이동"]
+const BOSS_HIT_RADIUS=40.0
+const DODGE_COOLDOWN=7.0
+const COUNTER_COOLDOWN=5.0
+const BOT_REACTION=[.24,.09,.035]
 const PROJECTILE_LIFT=Vector2(0,-29)
 const RESCUE_RANGE=54
 const RESCUE_TIME=2.4
 const GEARS = [
     ["태양의 송곳니","공격력 +24%"],["수정 열매","평타 피해 +30%"],["바람 깃털","이동 속도 +18%"],
     ["달의 나침반","궁극기 충전 +40%"],["폭풍 반지","일반 공격 속도 +25%"],["별빛 향유","정면 피해 +25%"],
-    ["거인의 망치","무력화 기여 +55%"],["여우 장화","회피 재사용 30% 단축"],["모래시계","특수기 재사용 25% 단축"],
-    ["그림자 비늘","후방 피해 +45%"],["푸른 별","카운터 재사용 40% 단축"],["사슴 뿔","궁극기 피해 +40%"]
+    ["거인의 망치","무력화 기여 +55%"],["여우 장화","회피 이동 거리 +20%"],["모래시계","특수기 재사용 25% 단축"],
+    ["그림자 비늘","후방 피해 +45%"],["푸른 별","카운터 피해 +40%"],["사슴 뿔","궁극기 피해 +40%"]
 ]
 const SPAWN = [Vector2(321,280),Vector2(662,299),Vector2(395,392),Vector2(566,395)]
 const CENTER = Vector2(480,290)
@@ -48,9 +52,6 @@ var rng = RandomNumberGenerator.new()
 func add_player(id, role):
     party[id] = {"role":role, "peer":id, "slot":party.size(), "gear":[], "vote":-1, "won":-1, "energy":0.0}
 
-func dodge_cooldown(p):
-    return 1.45*pow(.7,count_item(p,7))
-
 func count_item(p, item):
     return p.gear.count(item)
 
@@ -77,7 +78,7 @@ func start(n):
         p.merge({"damage":0,"energy":0.0,"pos":SPAWN[i],"slot":i,"hp":life,"max":life,"aim":Vector2.RIGHT,
             "cd":[0.0,0.0,0.0,0.0],"roll":0.0,"roll_dir":Vector2.ZERO,
             "inv":0.0,"flash":0.0,"swing":0.0,
-            "cast":0.0,"strike_aim":Vector2.RIGHT,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
+            "bot_wait":0.0,"bot_cmd":[],"cast":0.0,"strike_aim":Vector2.RIGHT,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
             "vote":-1,"won":-1},true)
         i += 1
 
@@ -212,10 +213,11 @@ func launch_player(p, aim: Vector2, speed: float, power: float, kind: String, ta
 
 func in_aim(p, reach, dot):
     var delta=boss.pos-p.pos
-    return delta.length()<=reach and (delta.length()<24 or p.aim.dot(delta.normalized())>=dot)
+    return delta.length()<=reach+BOSS_HIT_RADIUS-27.0 and (delta.length()<BOSS_HIT_RADIUS or p.aim.dot(delta.normalized())>=dot)
 
 func counter(p):
-    p.cd[1]=2.45*pow(.6,count_item(p,10))
+    p.cd[1]=COUNTER_COOLDOWN
+    var boost=1+.4*count_item(p,10)
     var reach=[90,214,174,153][p.role]
     var start=weapon_origin(p,p.aim)+PROJECTILE_LIFT
     fx(start,"bolt",BLUE,"",.17,start+p.aim*reach,p.peer)
@@ -226,11 +228,11 @@ func counter(p):
         skill_mode("break",1.55)
         energy(p,30)
         stagger(p,48)
-        damage(p,58)
+        damage(p,58*boost)
         fx(boss.pos,"text",BLUE,"카운터!",.95,Vector2.ZERO,p.peer)
         event("counter")
     else:
-        damage(p,12)
+        damage(p,12*boost)
 
 func special(id,p):
     p.cd[3]=[4.0,4.4,5.2,16.0][p.role]*pow(.75,count_item(p,8))
@@ -240,7 +242,7 @@ func special(id,p):
 
 
             fx(p.pos,"ring",GOLD,"",.32,Vector2(102,0),id)
-            if boss.pos.distance_to(p.pos)<110:
+            if boss.pos.distance_to(p.pos)<110+BOSS_HIT_RADIUS-27.0:
                 damage(p,107)
                 stagger(p,9)
         1:
@@ -293,12 +295,12 @@ func player_step(id,p,cmd,dt):
     p.aim=cmd[1]
     p.moving=move.length_squared()>.01
     if keys&4 and p.cd[2]<=0:
-        p.cd[2]=dodge_cooldown(p)
+        p.cd[2]=DODGE_COOLDOWN
         p.roll=.245
         p.roll_dir=move if p.moving else p.aim
         event("roll")
     if p.roll>0:
-        p.pos+=p.roll_dir*dt*357
+        p.pos+=p.roll_dir*dt*357*(1+.2*count_item(p,7))
     else:
         p.pos+=move*dt*119*(1+.18*count_item(p,2))
     p.pos=clamp_field(p.pos)
@@ -341,7 +343,7 @@ func update_objects(dt):
                 if p.hp>0 and shot[0].distance_to(p.pos)<11:
                     hurt(p,shot[3])
                     spent=true
-        elif party.has(shot[2]) and boss.pos.distance_to(Geometry2D.get_closest_point_to_segment(boss.pos,previous,shot[0]))<27:
+        elif party.has(shot[2]) and boss.pos.distance_to(Geometry2D.get_closest_point_to_segment(boss.pos,previous,shot[0]))<=BOSS_HIT_RADIUS:
             damage(party[shot[2]],shot[3],shot[4] in ["arrow","magic","seed"] and shot[3]!=24)
             spent=true
         if spent:
@@ -356,7 +358,7 @@ func update_objects(dt):
                 var dist=p.pos.distance_to(z[0])
                 if dist<=z[1]+5 and dist>=z[4]:
                     hurt(p,21+stage)
-        elif party.has(z[5]) and z[0].distance_to(boss.pos)<z[1]+18:
+        elif party.has(z[5]) and z[0].distance_to(boss.pos)<z[1]+BOSS_HIT_RADIUS-9.0:
             damage(party[z[5]],136)
         fx(z[0],"burst",GOLD,"",.46,Vector2.ZERO,z[5])
         fx(z[0],"ring",RED if z[5]==0 else BLUE,"",.24,Vector2(z[1],0),z[5])
@@ -682,16 +684,31 @@ func boss_step(dt):
                 ring_zone(boss.pos,156,.87)
     skill_mode("rest",.61-.09*core_index)
 
-func add_bots(count):
-    var roles=[]
-    for p in party.values():
-        roles.append(p.role)
-    for role in 4:
-        if party.size()>=4 or count<=0:
-            return
-        if not roles.has(role):
-            add_player(-role-1,role)
-            count-=1
+func add_bots(count: int, roles: Array=[], levels: Array=[]):
+    var used_roles=[]
+    for player in party.values():
+        used_roles.append(player.role)
+    for slot in mini(count,4-party.size()):
+        var role=int(roles[slot]) if slot<roles.size() else -1
+        if role<0 or role>=ROLES.size():
+            role=0
+            for candidate in ROLES.size():
+                if not used_roles.has(candidate):
+                    role=candidate
+                    break
+        var id=-role-1
+        while party.has(id):
+            id-=1
+        add_player(id,role)
+        used_roles.append(role)
+        party[id].bot_level=clampi(int(levels[slot]),0,2) if slot<levels.size() else 1
+
+func bot_input(p,dt):
+    p.bot_wait-=dt
+    if p.bot_wait<=0 or p.bot_cmd.is_empty():
+        p.bot_cmd=bot_command(p)
+        p.bot_wait=BOT_REACTION[p.bot_level]
+    return p.bot_cmd
 
 func bot_command(p):
     var aim=p.pos.direction_to(boss.pos)
@@ -766,7 +783,7 @@ func bot_command(p):
                 goal=test
     if danger(p.pos) and boss.time<.14:
         keys|=4
-    var soon=.47
+    var soon=[.24,.47,.68][p.get("bot_level",1)]
     for shot in bullets:
         if shot[2]!=0:
             continue
@@ -875,7 +892,7 @@ func step(dt,commands):
         for actor in party.values():
             actor.cutin=maxf(0,actor.cutin-dt)
         for id in party:
-            var cmd=bot_command(party[id]) if id<0 else commands.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
+            var cmd=bot_input(party[id],dt) if id<0 else commands.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
             player_step(id,party[id],cmd,dt)
         update_objects(dt)
         boss_step(dt)

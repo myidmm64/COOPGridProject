@@ -12,9 +12,6 @@ var released_for=0.0
 
 func _ready():
     art.build()
-    var config=ConfigFile.new()
-    if config.load("user://display.cfg")==OK:
-        ally_effect_level=clampi(int(config.get_value("combat","ally_effect_level",2)),0,ALLY_EFFECTS.size()-1)
     steam_room.setup()
     steam_room.failed.connect(steam_failure)
     steam_room.ready_to_connect.connect(steam_connected)
@@ -44,6 +41,7 @@ func to_title():
     pending=0
     connecting=false
     confirm_leave=false
+    bot_setup_open=false
     message=""
     ui_lock=false
     dirty=true
@@ -178,8 +176,9 @@ func begin_run(index):
     input_by_id.clear()
     pending=0
     screen="run"
+    bot_setup_open=false
     if raid.phase=="lobby":
-        raid.add_bots(bot_count)
+        raid.add_bots(bot_count,bot_roles,bot_levels)
     vote_armed=false
     raid.start(index)
     sync_left=0
@@ -193,6 +192,14 @@ func activate(action):
     if action.begins_with("vote") and not vote_armed:
         return
     sound.play("dodge")
+    if action.begins_with("bot_role_") or action.begins_with("bot_level_"):
+        var index=int(action.right(1))
+        if bot_setup_open and index<mini(bot_count,bot_capacity()):
+            if action.begins_with("bot_role_"):
+                bot_roles[index]=(bot_roles[index]+2)%(Raid.ROLES.size()+1)-1
+            else:
+                bot_levels[index]=(bot_levels[index]+1)%BOT_LEVELS.size()
+        return
     if action.begins_with("role"):
         selected=int(action.right(1))
     elif action.begins_with("vote"):
@@ -204,8 +211,10 @@ func activate(action):
     else:
         match action:
             "solo": solo()
-            "prev": bot_count=posmod(bot_count-1,4)
-            "next": bot_count=(bot_count+1)%4
+            "bot_setup": bot_setup_open=true
+            "bot_done": bot_setup_open=false
+            "bot_add": bot_count=mini(bot_count+1,bot_capacity())
+            "bot_remove": bot_count=maxi(0,mini(bot_count,bot_capacity())-1)
             "steam_menu":
                 screen="steam"
                 message=""
@@ -231,12 +240,6 @@ func activate(action):
             "resume": confirm_leave=false
             "mute": sound.enabled=not sound.enabled
             "help": help=not help
-            "ally_effects":
-                ally_effect_level=(ally_effect_level+1)%ALLY_EFFECTS.size()
-                var config=ConfigFile.new()
-                config.load("user://display.cfg")
-                config.set_value("combat","ally_effect_level",ally_effect_level)
-                config.save("user://display.cfg")
 
 func controls():
     var movement=Vector2(
@@ -255,12 +258,16 @@ func _input(e):
         return
     if e is InputEventKey:
         if e.keycode==KEY_ESCAPE:
-            if help:
+            if bot_setup_open:
+                bot_setup_open=false
+            elif help:
                 help=false
             elif screen=="steam" or raid.phase=="lobby":
                 to_title()
             else:
                 confirm_leave=not confirm_leave
+            return
+        if bot_setup_open:
             return
         if screen=="steam" and not connecting:
             if e.keycode==KEY_BACKSPACE:
