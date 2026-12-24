@@ -650,6 +650,8 @@ func combatants():
 
 func particles():
 	for e in raid.effects:
+		if e[1]=="counter_success":
+			continue
 		var pos=e[0]
 		var t=1-e[4]/e[5]
 		var opacity=effect_opacity(e[8])
@@ -694,6 +696,21 @@ func particles():
 			draw_line(pos-Vector2(39,13)*(1-t),pos+Vector2(39,13)*(1-t),Color(RED,c.a),2)
 		if e[3]!="":
 			center(pos.x,pos.y-22-24*t,e[3],c,18 if e[1]=="text" else 12)
+
+func counter_banner():
+	for effect in raid.effects:
+		if effect[1]!="counter_success":
+			continue
+		var elapsed=effect[5]-effect[4]
+		var opacity=clampf(effect[4]*4.0,0,1)
+		var rise=round(8.0*(1.0-exp(-elapsed*16.0)))
+		var position=Vector2(320,(86 if raid.boss.mode=="core" else 66)-rise)
+		var tint=BLUE.lerp(MILK,clampf(1.0-elapsed*4.0,0,1))
+		box(position.x-88,position.y+15,22,1,Color(BLUE,opacity))
+		box(position.x+66,position.y+15,22,1,Color(BLUE,opacity))
+		for offset in [Vector2(-1,0),Vector2(1,0),Vector2(0,-1),Vector2(0,1)]:
+			center(position.x+offset.x,position.y+offset.y,"카운터 성공",Color(INK,opacity),20)
+		center(position.x,position.y,"카운터 성공",Color(tint,opacity),20)
 
 func skill_icon(at,p,i):
 	var c=[CLASS[p.role],BLUE,GREEN,CLASS[p.role],GOLD][i]
@@ -763,7 +780,7 @@ func cutins():
 		for corner in octagon:
 			points.append(position+corner*41)
 			uv.append((face+(corner-Vector2(.5,.5))*crop)/PORTRAITS.get_size())
-		draw_polygon(points,PackedColorArray([Color(1,1,1,visibility*effect_opacity(id))]),uv,PORTRAITS)
+		draw_polygon(points,PackedColorArray([Color.WHITE]),uv,PORTRAITS)
 		index+=1
 
 func party_hud():
@@ -955,6 +972,7 @@ func _draw():
 			layer(2)
 			cutins()
 			hud()
+			counter_banner()
 		elif raid.phase=="clear":
 			clear_scene()
 		elif raid.phase in ["vote","result"]:

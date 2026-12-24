@@ -78,7 +78,7 @@ func start(n):
         p.merge({"damage":0,"energy":0.0,"pos":SPAWN[i],"slot":i,"hp":life,"max":life,"aim":Vector2.RIGHT,
             "cd":[0.0,0.0,0.0,0.0],"roll":0.0,"roll_dir":Vector2.ZERO,
             "inv":0.0,"flash":0.0,"swing":0.0,
-            "bot_wait":0.0,"bot_cmd":[],"cast":0.0,"strike_aim":Vector2.RIGHT,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
+            "bot_wait":0.0,"bot_cmd":[],"bot_core_seq":-1,"bot_core_goal":Vector2.ZERO,"cast":0.0,"strike_aim":Vector2.RIGHT,"cutin":0.0,"moving":false,"hits":0,"down":0.0,"barrage":0,"volley":0.0,
             "vote":-1,"won":-1},true)
         i += 1
 
@@ -229,7 +229,7 @@ func counter(p):
         energy(p,30)
         stagger(p,48)
         damage(p,58*boost)
-        fx(boss.pos,"text",BLUE,"카운터!",.95,Vector2.ZERO,p.peer)
+        fx(boss.pos,"counter_success",BLUE,"",.95)
         event("counter")
     else:
         damage(p,12*boost)
@@ -703,7 +703,24 @@ func add_bots(count: int, roles: Array=[], levels: Array=[]):
         used_roles.append(role)
         party[id].bot_level=clampi(int(levels[slot]),0,2) if slot<levels.size() else 1
 
+func bot_steer(p, target: Vector2, dt: float) -> Vector2:
+    var delta=target-p.pos
+    if delta.length_squared()<=36.0:
+        return Vector2.ZERO
+    var distance_per_tick=119.0*(1.0+.18*count_item(p,2))*dt
+    return (delta/maxf(distance_per_tick,1.0)).limit_length()
+
+func bot_core_command(p, dt: float):
+    # A pillar or numbered target stays selected for the entire mechanic beat.
+    if p.bot_core_seq!=boss.seq:
+        p.bot_core_goal=clamp_field(objective(p))
+        p.bot_core_seq=boss.seq
+    return [bot_steer(p,p.bot_core_goal,dt),p.pos.direction_to(boss.pos),0]
+
 func bot_input(p,dt):
+    if boss.mode=="core":
+        p.bot_wait=0.0
+        return bot_core_command(p,dt)
     p.bot_wait-=dt
     if p.bot_wait<=0 or p.bot_cmd.is_empty():
         p.bot_cmd=bot_command(p)
@@ -717,8 +734,7 @@ func bot_command(p):
     var goal=clamp_field(boss.pos+side*[54,204,166,143][p.role])
     var keys=1
     if boss.mode=="core":
-        goal=clamp_field(objective(p))
-        return [p.pos.direction_to(goal) if p.pos.distance_to(goal)>4 else Vector2.ZERO,aim,0]
+        return bot_core_command(p,1.0/60.0)
     if dist<[95,260,245,550][p.role] and boss.mode!="leap" and (p.role!=3 or boss.song<=0):
         keys|=8
     if boss.mode in ["groggy","break"] or boss.hp<boss.max*.1:
