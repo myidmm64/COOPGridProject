@@ -26,7 +26,12 @@ func _initialize():
         check(p.cell==c and p.pos!=Raid.point(c),"instant step")
         check(r.zones[c]==0 and r.bullets.size()==maxi(1,k),"consume pips")
         r.step(DT,{1:[Vector2i.ZERO,0,Vector2i.LEFT]})
-        check(p.cell==Vector2i(2,2),"immediate turn")
+        check(p.cell==c,"delay respected")
+        for j in 11:
+            r.step(DT,{})
+        check(p.cell==Vector2i(2,2),"buffered turn")
+        for j in 12:
+            r.step(DT,{})
         r.restore()
         check(r.zones[c]>0 and c in r.pack.rolling,"roll")
     r.boss.cracks=[c]
@@ -34,6 +39,8 @@ func _initialize():
     check(not r.can_enter(c),"broken tile")
     r.restore()
     check(r.can_enter(c),"new tile")
+    r.bullets.clear()
+    p.energy=0.
     r.boss.mode="counter"
     r.boss.hazard=[c]
     r.step(DT,{1:[Vector2i.ZERO,2,Vector2i.RIGHT]})
@@ -60,19 +67,31 @@ func _initialize():
     r=Raid.new()
     r.rng.seed=32
     r.add_bots(4,[0,1,2,3])
+    var kinds={}
     for stage in 2:
         r.start(stage)
+        var waves={}
+        var bursts={}
         var moved=false
         var broken=false
         var shop=false
         for i in 12000:
             r.step(DT,{})
+            if r.pack.farm:
+                waves[r.pack.wave]=r.pack.mobs.size()
+                for m in r.pack.mobs:
+                    kinds[m.kind]=true
+            elif r.boss.mode=="core":
+                bursts[r.boss.count]=true
             shop=shop or r.phase=="bag"
             broken=broken or not r.pack.holes.is_empty()
             moved=moved or r.boss.cell!=Raid.Grid.CENTER
             if r.phase in ["victory","defeat"]:
                 break
+        check(waves=={1:2,2:3,3:4},"wave counts")
+        check(bursts.has(5) and bursts.has(6),"core sequences")
         print("stage ",stage," ",r.phase," in ",r.clock)
         check(shop and moved and broken and r.phase=="victory","full stage")
+    check(kinds.size()==6,"all enemy types")
     print(checks," checks, failed=",failed)
     quit(int(failed))

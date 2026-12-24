@@ -6,7 +6,7 @@ const LABELS=[
     ["모루 강타","용암 균열","십자 단조","좌우 압착","쌍망치","화염 추적"],
     ["나비 궤적","달의 격자","은빛 날개","쌍월","꽃비","별 가루"]]
 const CORE=["용광로 · 불씨 사이로 이동","월식 · 빛나는 대각선"]
-const REPEATS=[[1,2,1,2,2,1],[3,2,2,1,1,1]]
+const REPEATS=[[2,3,2,2,3,2],[3,2,2,2,2,2]]
 const AREA=Rect2i(0,0,11,5)
 
 static func valid(c):
@@ -39,19 +39,19 @@ static func dangerous(stage,kind,c,b,pip):
         return front(c,b.side,b.cell)
     if kind==7:
         match stage:
-            0: return (x+2*int(y/2)+k+t)%4!=0
-            1: return posmod(x-y*(1 if k%2==0 else -1)+t+k,3)!=0
+            0: return (x+2*int(y/2)+k+2*t)%5!=0 or y==(k+t)%5
+            1: return posmod(x-y*(1 if (k+t)%2==0 else -1)+t+k,4)!=0
     match stage*6+kind:
-        0: return abs(v.x)<=1
-        1: return x%2==parity
-        2: return dy==0 or dx<=1
+        0: return abs(v.x)<=1 if t%2==0 else abs(v.x)<=3 and abs(v.x)>0 or abs(v.y)==0
+        1: return x%2==parity or y==(k+t)%5
+        2: return (dy==0 or dx<=1) if t%2==0 else dy==1 or dx in [2,3]
         3: return (x<=5)==(parity==0) and y!=2
-        4: return dx%3!=t
-        5: return abs(v.x)+abs(v.y)<=2
-        6: return (x+y+k+t)%3==0
+        4: return dx%3!=t%3
+        5: return abs(v.x)+abs(v.y)<=2 if t%2==0 else abs(v.x)+abs(v.y) in [2,3,4]
+        6: return (x+y+k+t)%3==0 or (x-y+k-t)%4==0
         7: return (x+y)%2==parity
-        8: return abs(dx-dy*2)<=1 if t==0 else abs(dx-dy*2)>1
-        9: return abs(v.x)==abs(v.y) or abs(10-x-a.x)==abs(v.y)
-        10: return (x*7+y*3+k)%5<=2
-        11: return pip>=4 or abs(v.x)+abs(v.y)<=1
+        8: return abs(dx-dy*2)<=1 if t%2==0 else abs(dx-dy*2)>1
+        9: return abs(abs(v.x)-abs(v.y))==t%2 or abs(abs(10-x-a.x)-abs(v.y))==t%2
+        10: return (x*7+y*3+k+t*2)%5<=2
+        11: return (pip>=4 if t%2==0 else pip in [1,2,3]) or abs(v.x)+abs(v.y)<=1+t%2
     return false

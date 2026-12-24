@@ -13,7 +13,9 @@ const SKILLS=[
 const NAMES = ["용광로의 수호자 · 브론","달빛 나방 · 루네"]
 const SPAWN=[Vector2i(2,2),Vector2i(8,2),Vector2i(3,3),Vector2i(7,3)]
 const CENTER=Vector2(480,273)
-const STEP=.115
+const STEP=.20
+const GLIDE=.145
+const Encounters=preload("res://encounters.gd")
 const CLEAR_TIME=2.9
 const RESCUE_TIME=2.4
 const COUNTER_COOLDOWN=5.
@@ -74,7 +76,7 @@ func start(n,raid_only=false):
     events.clear()
     for c in Grid.tiles():
         zones[c]=rng.randi_range(1,6)
-        pack.rolling[c]=.45
+        pack.rolling[c]=.52+.014*(c.x+c.y)
     var life=roundi((11200+stage*2600)*(1.+1.08*(party.size()-1)))
     boss={"cell":Grid.CENTER,"cracks":[],"pos":CENTER,"hp":life,"max":life,"stun":0.,"beat":0,"kind":0,"side":0,
         "elapsed":0.,"flash":0.,"song":0.,"slam":0.,"impact":[]}
@@ -166,7 +168,7 @@ func restore():
     for c in zones:
         if zones[c]==0:
             zones[c]=rng.randi_range(1,6)
-            pack.rolling[c]=.44
+            pack.rolling[c]=.52+.014*(c.x+c.y)
     pack.refresh=6.
 
 func wave():
@@ -175,15 +177,7 @@ func wave():
     bullets.clear()
     restore()
     Mechanics.rest(boss,1.)
-    var life=roundi((360+pack.wave*65)*party.size())
-    boss.max=life*3
-    boss.hp=boss.max
-    for i in 3:
-        var c=[Vector2i(1,1),Vector2i(5,3),Vector2i(9,1)][i]
-        for p in party.values():
-            if p.cell==c:
-                c=zones.keys().filter(func(pt):return not party.values().any(func(q):return q.cell==pt) and can_enter(pt) and pt.x%2==0)[0]
-        pack.mobs.append({"cell":c,"pos":point(c),"hp":life,"max":life,"index":i})
+    Encounters.spawn(self)
 
 func target(at):
     var best=boss
@@ -280,7 +274,7 @@ func shoot(p,count,power,skill=false):
                 amount*=1.4
             if p.level>=2 and p.role==1 and p.shots%3==0:
                 amount*=2
-        bullets.append([origin,p.peer,amount,-delay,length,(i-(count-1)*.5)*14,skill,p.role,enemy.pos,p.pips])
+        bullets.append([origin,p.peer,amount,-delay,length,(i-(count-1)*.5)*14,skill,p.role,enemy.pos,p.pips,origin,origin,enemy.get("index",-1)])
     p.strike_aim=p.pos.direction_to(target(p.pos).pos)
     if skill:
         p.cutin=1.35
@@ -312,7 +306,7 @@ func skill(p):
                 for c in zones:
                     if beside(p.cell,c) and not zones[c]:
                         zones[c]=rng.randi_range(1,6)
-                        pack.rolling[c]=.4
+                        pack.rolling[c]=.52+.014*(c.x+c.y)
         3:
             shoot(p,1,125,true)
             boss.song=maxf(boss.song,9. if p.level>=4 else 6.)
@@ -336,9 +330,19 @@ func counter(p):
 func advance_bullets(dt):
     for i in range(bullets.size()-1,-1,-1):
         var shot=bullets[i]
-        var enemy=target(shot[0])
+        var enemy=boss if shot[12]<0 else pack.mobs[shot[12]]
+        if enemy.hp<=0 and boss.hp>0:
+            enemy=target(shot[10])
+            shot[12]=enemy.get("index",-1)
         shot[8]=enemy.pos
         shot[3]+=dt
+        if shot[3]>0:
+            var duration=maxf(.001,shot[4])
+            var remaining=maxf(dt,duration-shot[3]+dt)
+            var heading=shot[10].direction_to(enemy.pos)
+            shot[11]=shot[10]
+            shot[10]=shot[10].lerp(enemy.pos,dt/remaining)
+            shot[10]+=heading.orthogonal()*shot[5]*maxf(0.,1.-2.*shot[3]/duration)*dt*5./duration
         if shot[3]<shot[4]:
             continue
         bullets.remove_at(i)
@@ -357,6 +361,8 @@ func advance_bullets(dt):
             enemy.hp-=hit
             if enemy.hp==0:
                 loot()
+                if boss.mode=="wind":
+                    boss.hazard=boss.hazard.filter(func(c):return pack.mobs.any(func(m):return m.hp>0 and c in m.marks))
         p.damage+=hit
         boss.flash=.07
         if not shot[6]:
@@ -431,12 +437,15 @@ func player_step(p,dt,cmd):
     p.delay=maxf(0,p.delay-dt)
     p.notice=maxf(0,p.notice-dt)
     var tap=cmd[2] in Grid.DIR
-    if tap or p.delay<=0:
-        var dir=bot_direction(p) if bot else (cmd[2] if tap else cmd[0])
+    if tap:
+        p.queued=cmd[2]
+    if p.delay<=.0001:
+        var dir=bot_direction(p) if bot else (p.queued if p.queued!=Vector2i.ZERO else cmd[0])
+        p.queued=Vector2i.ZERO
         if dir in Grid.DIR and can_enter(p.cell+dir):
             p.previous=p.cell
             p.cell+=dir
-            p.delay=STEP if not bot else [.29,.205,.15][p.bot_level]
+            p.delay=STEP if not bot else [.33,.25,.20][p.bot_level]
             p.moving=true
             p.walk=0.
             p.from=p.pos
@@ -448,8 +457,8 @@ func player_step(p,dt,cmd):
         skill(p)
     if p.moving:
         p.walk+=dt
-        p.pos=p.from.lerp(point(p.cell),smoothstep(0.,.09,p.walk))
-        p.moving=p.walk<.09
+        p.pos=p.from.lerp(point(p.cell),smoothstep(0.,GLIDE,p.walk))
+        p.moving=p.walk<GLIDE
 
 func step(dt,commands):
     if phase=="bag":

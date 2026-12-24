@@ -1,6 +1,34 @@
 extends RefCounted
 const Grid=preload("res://attacks.gd")
 
+const Encounters=preload("res://encounters.gd")
+
+# Reserve reaction time and a route on the actual board, including missing tiles.
+static func ensure_routes(r):
+    var b=r.boss
+    var steps=maxi(1,int((b.time-.27)/r.STEP))
+    for p in r.party.values():
+        if p.hp<=0 or p.cell not in b.hazard:
+            continue
+        var queue=[p.cell]
+        var depth={}
+        depth[p.cell]=0
+        var safe=false
+        for c in queue:
+            if c not in b.hazard:
+                safe=true
+                break
+            if depth[c]>=steps:
+                continue
+            for d in Grid.DIR:
+                var n=c+d
+                if not depth.has(n) and r.can_enter(n):
+                    depth[n]=depth[c]+1
+                    queue.append(n)
+        if not safe:
+            b.hazard.erase(queue.back())
+            b.cracks.erase(queue.back())
+
 static func rest(b,seconds):
     b.mode="rest"
     b.time=seconds
@@ -20,20 +48,8 @@ static func telegraph(r):
         b.seed=r.rng.randi_range(0,35)
         b.target=living[b.seed%living.size()]
         if r.pack.farm:
-            b.mode="wind"
-            b.time=1.05
-            b.length=b.time
-            b.kind=-1
-            b.count=1
-            b.hazard=[]
-            for mob in r.pack.mobs:
-                if mob.hp<=0:
-                    continue
-                var goal=living[mob.index%living.size()]
-                mob.cell=r.chase(mob.cell,goal)
-                for c in r.zones:
-                    if r.beside(c,mob.cell) and not b.hazard.has(c):
-                        b.hazard.append(c)
+            Encounters.warn(r,living)
+            ensure_routes(r)
             return
         b.cell=r.chase(b.cell,b.target)
         if r.stage==1:
@@ -42,7 +58,7 @@ static func telegraph(r):
         if r.core_index<2 and b.hp<=b.max*[.72,.36][r.core_index]:
             r.core_index+=1
             b.kind=7
-            b.count=4
+            b.count=5 if r.core_index==1 else 6
             b.missed=false
         elif r.pattern_index%4==2:
             b.kind=6
@@ -55,19 +71,19 @@ static func telegraph(r):
                 r.deck=[0,1,2,3,4,5]
                 r.deck.shuffle()
             b.kind=r.deck.pop_back()
-            b.count=Grid.REPEATS[r.stage][b.kind]
+            b.count=Grid.REPEATS[r.stage][b.kind]+int(b.hp<b.max*.5)
             r.pattern_index+=1
     b.mode="wind"
-    b.time=(1.45 if b.beat==0 else .94) - (.12 if b.hp<b.max*.36 else 0.)
+    b.time=(1.18 if b.beat==0 else .87) - (.09 if b.hp<b.max*.36 else 0.)
     b.hint=""
     if b.kind==7:
         b.mode="core"
-        b.time=1.9 if b.beat==0 else 1.26
+        b.time=1.43 if b.beat==0 else (1.04 if r.core_index==1 else .92)
         b.hint=Grid.CORE[r.stage]
-        b.hint+="   %d / 4"%(b.beat+1)
+        b.hint+="   %d / %d"%[b.beat+1,b.count]
     elif b.kind==6:
         b.mode="counter"
-        b.time=1.95
+        b.time=1.48
         b.hint="파란 칸에서 X"
     if b.kind==7 and b.beat==0:
         r.restore()
@@ -97,6 +113,7 @@ static func telegraph(r):
                 b.hazard.erase(c)
                 b.cracks.erase(c)
                 break
+    ensure_routes(r)
     b.length=b.time
     r.event("alarm")
 
@@ -117,6 +134,8 @@ static func advance(r,dt):
         else:
             telegraph(r)
     else:
+        if r.pack.farm:
+            Encounters.resolve(r)
         b.impact=b.hazard
         b.slam=.24
         for p in r.party.values():
@@ -135,6 +154,6 @@ static func advance(r,dt):
                 b.stun=minf(100,b.stun+32)
                 r.event("counter")
             b.beat=0
-            rest(b,.57)
+            rest(b,.58 if r.pack.farm else .37)
         else:
             telegraph(r)
