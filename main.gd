@@ -233,7 +233,7 @@ func controls():
     var movement=Vector2(
         int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),
         int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))).normalized()
-    var aim=raid.party[me].pos.direction_to(get_local_mouse_position()*.75)
+    var aim=raid.party[me].pos.direction_to(screen_to_arena(get_local_mouse_position()))
     if aim==Vector2.ZERO:
         aim=Vector2.RIGHT
     return [movement,aim,int(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))|pending]

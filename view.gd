@@ -24,7 +24,13 @@ var selected=0
 var bot_count=3
 var chosen=1
 var vote_armed=false
-var factor=2.0
+const UI_SCALE=2.0
+const ARENA_SCALE=4.0/3.0
+const ARENA_VIEW=Transform2D(Vector2(ARENA_SCALE,0),Vector2(0,1.56),Vector2(0,-77))
+const PLAYER_SCALE=1.25
+const BOSS_SCALES=[1.70,1.88,1.80,1.66]
+var factor=UI_SCALE
+var drawing_arena=false
 var screen="title"
 var connecting=false
 var confirm_leave=false
@@ -101,11 +107,24 @@ func spark(pos,c,size):
 
 func layer(value):
     factor=value
-    draw_set_transform(Vector2.ZERO,0,Vector2.ONE*factor)
+    drawing_arena=value==ARENA_SCALE
+    draw_set_transform_matrix(ARENA_VIEW if drawing_arena else Transform2D(0,Vector2.ONE*factor,0,Vector2.ZERO))
+
+func render_point(pos: Vector2) -> Vector2:
+    return ARENA_VIEW*pos if drawing_arena else pos*factor
+
+func screen_to_arena(pos: Vector2) -> Vector2:
+    return ARENA_VIEW.affine_inverse()*pos
+
+func boss_display_point(at: Vector2, stage: int, zoom: float) -> Vector2:
+    var half=art.enemies[stage].get_size() * zoom * ARENA_SCALE * .5
+    var pixels=ARENA_VIEW*at
+    var inside=pixels.clamp(Vector2(half.x+8,half.y+89),Vector2(1272-half.x,606-half.y))
+    return screen_to_arena(inside)
 
 func sprite(tex,pos,scale_factor=1.0,flip=false,tint=Color.WHITE,rotation_angle=0.0):
     scale_factor*=factor
-    draw_set_transform((pos*factor).round(),rotation_angle,Vector2(-scale_factor if flip else scale_factor,scale_factor))
+    draw_set_transform(render_point(pos).round(),rotation_angle,Vector2(-scale_factor if flip else scale_factor,scale_factor))
     draw_texture(tex,-tex.get_size()*.5,tint)
     layer(factor)
 
@@ -155,9 +174,9 @@ func rainfall(limit=307):
 
 func scenery(n):
     var ground=art.grounds[n]
-    draw_texture_rect_region(ground,Rect2(0,0,640,88),Rect2(0,0,640,124))
-    draw_texture_rect_region(ground,Rect2(0,88,640,272),Rect2(0,124,640,236))
-    box(0,44,640,260,Color("16132928"))
+    draw_texture_rect_region(ground,Rect2(0,0,640,72),Rect2(0,0,640,124))
+    draw_texture_rect_region(ground,Rect2(0,72,640,288),Rect2(0,124,640,236))
+    box(0,44,640,260,Color("16132938"))
     if n==1:
         rainfall()
     else:
@@ -471,10 +490,10 @@ func boss_art():
     draw_arc(pos,60,angle+PI-1.01,angle+PI+1.01,35,GREEN,3)
     var tip=pos+b.dir*73
     var side=b.dir.orthogonal()*6
-    draw_set_transform(pos*factor,0,Vector2(1,.37)*factor)
+    draw_set_transform(render_point(pos),0,Vector2(1,.37)*factor)
     draw_circle(Vector2.ZERO,34,Color("12152794"))
     layer(factor)
-    var scale_factor=1.125
+    var scale_factor=BOSS_SCALES[raid.stage]
     var color=Color(1.45,1.16,1.2) if b.flash>.04 else Color.WHITE
     var rot=sin(anim*3)*.014
     var offset=Vector2(0,-13+sin(anim*4)*2)
@@ -489,7 +508,7 @@ func boss_art():
         var t=1-b.time/b.length
         pos-=Vector2(0,sin(t*PI)*70)
     if raid.stage==0:
-        sprite(art.axe,pos+Vector2.from_angle(axe_angle)*40+jolt,1,false,Color.WHITE,axe_angle)
+        sprite(art.axe,boss_display_point(pos+Vector2(0,-16),raid.stage,scale_factor)+Vector2.from_angle(axe_angle)*32*scale_factor/1.4+jolt,scale_factor/1.4,false,Color.WHITE,axe_angle)
     if raid.stage==1:
         offset.y+=sin(anim*6)*6
         scale_factor+=sin(anim*7)*.035
@@ -522,9 +541,11 @@ func boss_art():
     if b.dir.x<0 and raid.stage in [0,2]:
         stretch.x*=-1
     var enemy=art.enemies[raid.stage]
-    draw_set_transform((pos+offset+jolt)*factor,rot,stretch*scale_factor*factor)
+    draw_set_transform(render_point(boss_display_point(pos+offset+jolt,raid.stage,scale_factor)),rot,stretch*scale_factor*factor)
     draw_texture(enemy,-enemy.get_size()*.5,color)
     layer(factor)
+    draw_arc(b.pos,60,angle-1.01,angle+1.01,35,Color(tint,.74),2)
+    draw_arc(b.pos,60,angle+PI-1.01,angle+PI+1.01,35,Color(GREEN,.74),2)
     draw_colored_polygon(PackedVector2Array([tip,tip-b.dir*11+side,tip-b.dir*11-side]),tint)
 
 func combatants():
@@ -536,12 +557,12 @@ func combatants():
             draw_circle(at,Raid.RESCUE_RANGE,Color("21454266"))
             draw_arc(at,Raid.RESCUE_RANGE,0,TAU,48,GREEN,2)
             var ghost=pilots.get(id,preview)
-            ghost.draw_pose(self,p.role,at-Vector2(0,23),1.5,p.aim,ghost.phase)
+            ghost.draw_pose(self,p.role,Vector2(at.x,maxf(at.y-19,143)),PLAYER_SCALE,p.aim,ghost.phase)
             spark(at-Vector2(0,36),MILK,5)
             center(at.x,at.y+12,"구조 "+str(int(100*p.down/Raid.RESCUE_TIME))+"%",GREEN)
             bar(at.x-24,at.y+30,48,5,p.down/Raid.RESCUE_TIME,GREEN)
             continue
-        draw_set_transform((at+Vector2(0,7))*factor,0,Vector2(1,.4)*factor)
+        draw_set_transform(render_point(at+Vector2(0,7)),0,Vector2(1,.4)*factor)
         draw_circle(Vector2.ZERO,15,Color("10162f82"))
         layer(factor)
         if id==me:
@@ -549,15 +570,15 @@ func combatants():
             draw_line(at+p.aim*17,at+p.aim*22,MILK,2)
         var pilot=pilots.get(id,preview)
         var wave=pilot.phase
-        var draw_y=at.y-23
+        var draw_y=maxf(at.y-19,143)
         var hover=Vector2(at.x,draw_y)
-        draw_set_transform((at+Vector2(0,4))*factor,0,Vector2(1,.31)*factor)
+        draw_set_transform(render_point(at+Vector2(0,4)),0,Vector2(1,.31)*factor)
         draw_arc(Vector2.ZERO,15+2*sin(wave),0,TAU,24,Color(c,.75),2)
         layer(factor)
         for j in 4:
             var t=fposmod(anim*.88+j*.25,1.)
             spark(at+Vector2(16*cos(wave+j*4),4-t*23),Color(c,.65*(1-t)),1.5)
-        pilot.draw_pose(self,p.role,hover,1.5,p.aim,wave,Color.WHITE,true)
+        pilot.draw_pose(self,p.role,hover,PLAYER_SCALE,p.aim,wave,Color.WHITE,true)
         if pilot.thrust>.01 and p.role==0:
             var a=p.aim.angle()
             for j in 3:
@@ -567,7 +588,7 @@ func combatants():
         if raid.party.size()>1:
             var w=63 if id<0 else 24
             var upper_limit=218 if raid.party.values().any(func(member):return member.cutin>0) else 139
-            var yy=draw_y-70 if draw_y>upper_limit else at.y+21
+            var yy=draw_y-57 if draw_y>upper_limit else at.y+21
             rounded(at.x-w*.5,yy,w,16,Color("0a0815c7"))
             center(at.x,yy+1,"P"+str(p.slot+1)+(" · BOT" if id<0 else ""),MILK if id==me else c,11)
     for shot in raid.bullets:
@@ -886,10 +907,10 @@ func end_screen(win):
 func clear_scene():
     var t=Raid.CLEAR_TIME-raid.timer
     var at=raid.boss.pos
-    layer(4.0/3)
+    layer(ARENA_SCALE)
     combatants()
     if t<.68:
-        sprite(art.enemies[raid.stage],at+Vector2(sin(90*t)*5,-12+t*18),1.05,false,Color(1+t*4,1+t*3,1+t*2),t*.7)
+        sprite(art.enemies[raid.stage],boss_display_point(at+Vector2(sin(90*t)*5,-12+t*18),raid.stage,BOSS_SCALES[raid.stage]),BOSS_SCALES[raid.stage],false,Color(1+t*4,1+t*3,1+t*2),t*.7)
         draw_line(at-Vector2(88,-45)*t,at+Vector2(88,-45)*t,MILK,1+t*9)
     else:
         var f=t-.68
@@ -924,7 +945,7 @@ func _draw():
             boss_art()
             combatants()
             particles()
-            var m=get_local_mouse_position()*.75
+            var m=screen_to_arena(get_local_mouse_position())
             draw_arc(m,6,0,TAU,12,MILK,1)
             spark(m,GOLD,2)
             layer(2)

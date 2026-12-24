@@ -59,7 +59,7 @@ func draw_pose(view,role,at,zoom,aim,clock,tint=Color.WHITE,record=false):
     var pos=at+(shift-Vector2(0,9))*zoom
     var scale=zoom*view.factor*(1.-down*.24)
     var base=Transform2D(tilt,Vector2.ONE,0,-ROOT.rotated(tilt))
-    var root=Transform2D(0,Vector2(facing*(1-.38*turn),1)*scale,0,(pos*view.factor).round())*base
+    var root=Transform2D(0,Vector2(facing*(1-.38*turn),1)*scale,0,view.render_point(pos).round())*base
     var color=tint.lerp(Color(1.55,1.35,1.23),pain).lerp(Color(.77,.92,1,.55),down)
     var arm=-.11*wave-.36*spell+.11*swing+pitch+.16*pain
     var wrist=[1.36,-.17,.82,.53][role]*swing+.44*spell+sin(clock-.4)*.045
