@@ -3,9 +3,9 @@ extends Node2D
 const Raid=preload("res://raid.gd")
 const Atlas=preload("res://atlas.gd")
 const Audio=preload("res://sound.gd")
-const INK=Color("201923")
-const PANEL=Color("342838")
-const LINE=Color("89644e")
+const INK=Color("15142b")
+const PANEL=Color("28233f")
+const LINE=Color("837196")
 const PALE=Color("d5c2b8")
 const MILK=Color("fff0dc")
 const GOLD=Color("ffd08b")
@@ -26,13 +26,7 @@ var bot_roles=[-1,-1,-1]
 var bot_levels=[1,1,1]
 var bot_setup_open=false
 var chosen=0
-var bag_choice=-1
-var bag_version=-1
-var auto_plan={}
-var rotation_count=0
-const ELEMENT=[Color("f38f6d"),Color("9fc5ff"),Color("86dfbc")]
-const BAG_ORIGIN=Vector2(323,76)
-const SLOT=32
+var difficulty=1
 const DOTS=[
 	[Vector2.ZERO],
 	[Vector2(-1,-1),Vector2(1,1)],
@@ -104,14 +98,14 @@ func panel(x,y,w,h,c=PANEL,border=LINE):
 func button(x,y,w,h,caption,action,primary=false):
 	var rect=Rect2(x,y,w,h)
 	var hover=rect.has_point(get_local_mouse_position()/2.0)
-	var c=Color("984824") if primary else Color("413143")
+	var c=Color("954256") if primary else Color("332944")
 	panel(x,y,w,h,c.lightened(.18) if hover else c,Color.WHITE if hover else (GOLD if primary else LINE))
 	text_at(x+w/2,y+(h-12)/2-2,caption,MILK,12,1,false)
 	buttons.append([rect,action])
 
 func bar(x,y,w,h,ratio,c):
 	box(x,y,w,h,INK)
-	box(x+1,y+1,w-2,h-2,Color("47374b"))
+	box(x+1,y+1,w-2,h-2,Color("38334d"))
 	var fill=(w-2)*clampf(ratio,0,1)
 	box(x+1,y+1,fill,h-2,c)
 	box(x+1,y+1,fill,1,c.lightened(.48))
@@ -179,71 +173,62 @@ func scenery(n):
 		var fade=(.19+.16*absf(drift))*(1.0 if y<100 or y>284 else .54)
 		sprite(art.props[4+n],Vector2(x,y),.09+.033*(i%3),false,Color(Color.WHITE,fade),drift*.45)
 
+func night_sky():
+	draw_texture(art.skies[1],Vector2.ZERO)
+	box(0,0,640,360,Color("16132c79"))
+	for i in 58:
+		var x=posmod(137*i+int(anim*(2+i%5)),640)
+		var y=posmod(53*i-int(anim*3.),346)
+		spark(Vector2(x,y),Color(MILK,.3+.25*sin(anim*2+i)),i%2)
+
 func title_screen():
-	draw_texture_rect_region(art.skies[chosen],Rect2(0,0,400,225),Rect2(120,0,400,225))
-	box(0,0,640,360,Color("0c0c2124"))
-	box(397,0,243,225,INK)
-	panel(12,10,181,58,Color("101023e3"),LINE)
-	center(102,15,"S T A R G R O V E",GOLD,10)
-	center(102,29,"별숲 원정대",MILK,28)
-	for side in [-1,1]:
-		spark(Vector2(102+side*67,22),GOLD,2)
-		box(102+side*57-5,22,10,1,LINE)
-	# Both selection illustrations and monster frames use whole device pixels.
-	var boss_pos=Vector2(289,118+round(sin(anim*2)*2))
-	sprite(art.monsters[chosen*4],boss_pos,1.5,true)
-	draw_set_transform(Vector2(205,416),0,Vector2(2,.42))
-	draw_circle(Vector2.ZERO,36,Color("101022a0"))
-	layer(2)
-	sprite(art.select[selected],Vector2(103,143+round(sin(anim*3)*2)),1.0)
-	for i in 9:
-		spark(Vector2(103+52*cos(i*2.4),150+sin(anim+i)*40),Color(GOLD,.58),1)
-	box(0,224,640,1,LINE)
-	panel(194,197,191,25,INK,LINE)
-	button(195,198,24,23,"‹","boss_prev")
-	button(360,198,24,23,"›","boss_next")
-	center(290,201,Raid.NAMES[chosen],MILK,11)
-	box(0,225,640,135,Color("201a27fa"))
+	night_sky()
+	var col=CLASS[selected]
+	box(0,0,640,42,Color("151229dd"))
+	box(0,41,640,1,LINE)
+	text_at(23,5,"별숲 원정대",MILK,23)
+	text_at(161,15,"S T A R G R O V E",GOLD,10)
+	button(459,8,90,25,"도움말  F1","help")
+	button(556,8,62,25,"♪ ON" if sound.enabled else "♪ OFF","mute")
 	for i in 4:
-		var x=15+i*94
-		var rect=Rect2(x,231,88,68)
+		var x=22+151*i
 		var active=i==selected
-		var col=CLASS[i]
-		var hover=rect.has_point(get_local_mouse_position()/2.0)
-		panel(x,231,88,68,INK.lerp(col,.14 if active else .05),col if active or hover else LINE)
+		var c=CLASS[i]
+		var rect=Rect2(x,52,143,157)
+		var hover=rect.has_point(get_local_mouse_position()/2.)
+		var y=51 if active else 54
+		var frame=c if active else (MILK if hover else LINE)
+		panel(x,y,143,154,INK.lerp(c,.20 if active else .075),frame)
+		var pos=Vector2(x+71,y+67)
+		for j in 3:
+			draw_circle(pos,53-j*10,Color(c,.048))
+		draw_arc(pos,55,0,TAU,48,Color(c,.3),1)
+		for j in 12:
+			spark(pos+Vector2.from_angle(j*PI/6.)*55,Color(c,.75),2 if j%3==0 else 1)
+		sprite(art.select[i],pos+Vector2(0,round(2*sin(anim*3+i))),1.,false,Color.WHITE if active or hover else Color(.77,.73,.86))
+		box(x+2,y+121,139,31,INK.lerp(c,.18 if active else .045))
+		box(x+2,y+120,139,1,c.darkened(.38))
+		text_at(x+8,y+4,"0"+str(i+1),c,10)
 		if active:
-			spark(Vector2(x+78,241),GOLD,3)
-		text_at(x+8,234,"0"+str(i+1),col,10)
-		sprite(art.heroes[i*4],Vector2(x+45,255+int(active)*round(sin(anim*5))),.5)
-		center(x+44,279,Raid.ROLES[i],MILK if active else PALE)
+			spark(Vector2(x+130,y+11),MILK,4)
+			box(x+7,y+152,129,2,c)
+		center(x+71,y+124,Raid.ROLES[i],c if active else MILK,16)
 		buttons.append([rect,"role"+str(i)])
-	panel(397,12,228,287,Color("261e2bf8"),LINE)
-	box(397,12,3,38,CLASS[selected])
-	sprite(art.icons[12+selected],Vector2(426,32),1.0)
-	text_at(444,19,Raid.ROLES[selected],MILK,20)
-	text_at(611,29,LABELS[selected],CLASS[selected],12,2)
-	box(411,52,198,1,LINE)
-	var skills=Raid.SKILLS[selected]
-	var names=["방향키","Z","X"]
-	var captions=["한 칸 이동",skills[0],"정면 카운터"]
-	var notes=["도착한 눈금만큼 마력탄 발사",skills[1],"파란 칸에서 보스 공격 중단"]
-	for i in 3:
-		var yy=64+50*i
-		panel(411,yy,49,19,INK)
-		center(436,yy+1,names[i],GOLD)
-		text_at(469,yy+1,captions[i],MILK)
-		text_at(412,yy+22,notes[i],PALE,11)
-	box(411,217,198,1,LINE)
-	text_at(412,219,"Lv.2   "+Raid.TRAITS[selected][0],GREEN,10)
-	text_at(412,235,"Lv.4   "+Raid.TRAITS[selected][1],GOLD,10)
-	box(411,256,198,1,LINE)
-	button(409,263,202,24,"동료 봇 설정   "+str(bot_count)+"명","bot_setup")
-	button(15,311,177,35,"전투 시작   ENTER","solo",true)
-	button(199,311,255,35,"Steam 멀티플레이","steam_menu")
-	button(461,311,98,35,"도움말 F1","help")
-	button(566,311,59,35,"♪ ON" if sound.enabled else "♪ OFF","mute")
+	panel(22,213,596,45,Color("19182eef"),col)
+	sprite(art.spells[12+selected],Vector2(46,235),.85)
+	text_at(68,218,Raid.SKILLS[selected][0],col,13)
+	text_at(68,236,Raid.SKILLS[selected][1],MILK,11)
+	box(273,220,1,31,LINE)
+	text_at(289,220,"고유 특성",GOLD,11)
+	text_at(362,218,Raid.TRAITS[selected][0],MILK,11)
+	text_at(362,235,Raid.TRAITS[selected][1],MILK,11)
 	if message!="":
-		center(101,207,message,RED,10)
+		center(320,258,message,RED,10)
+	button(22,272,245,28,"보스 순서    "+Raid.SHORT[chosen]+"  →  "+Raid.SHORT[1-chosen]+"    ›","boss_next")
+	button(274,272,162,28,"난이도    "+Raid.DIFFICULTY[difficulty]+"    ›","difficulty")
+	button(443,272,175,28,"동료 봇    %d명    ›"%bot_count,"bot_setup")
+	button(22,307,294,38,"원정 시작     Z","solo",true)
+	button(323,307,295,38,"Steam 친구와 함께","steam_menu")
 
 func steam_screen():
 	draw_texture(art.skies[chosen],Vector2.ZERO)
@@ -265,31 +250,39 @@ func steam_screen():
 	button(140,259,360,29,"돌아가기","leave")
 
 func lobby():
-	draw_texture(art.skies[raid.stage],Vector2.ZERO)
-	box(0,0,640,360,Color("090815bd"))
-	panel(76,32,488,296)
-	center(320,47,Raid.NAMES[raid.stage],GOLD,24)
-	center(320,82,"Steam 로비  "+str(steam_room.lobby_id),BLUE,11)
-	var status="Steam 친구 전용  ·  최대 4명" if me==1 else "방장이 시작하면 전투에 참가합니다"
-	center(320,96,message if message!="" else status,PALE,10)
+	night_sky()
+	panel(36,20,568,319,Color("17162bea"))
+	center(320,29,"별숲 원정대",MILK,23)
+	center(320,64,Raid.DIFFICULTY[raid.run.difficulty]+"    /    "+Raid.SHORT[raid.stage]+"  →  "+Raid.SHORT[1-raid.stage],GOLD,13)
+	center(320,85,message if message!="" else "Steam   "+str(steam_room.lobby_id),BLUE,10)
 	for i in 4:
-		var x=96+i*113
-		panel(x,113,106,136,INK)
+		var x=52+i*135
+		panel(x,108,130,132,INK,LINE)
 		if i>=raid.party.size():
-			center(x+53,171,"대기 중",LINE)
+			center(x+65,164,"대기 중",PALE)
 			continue
-		var id=raid.party.keys()[i]
-		var p=raid.party[id]
-		center(x+53,122,("방장" if id==1 else "P"+str(i+1))+(" · 나" if me==id else ""),GOLD)
-		character(p.role,Vector2(x+53,197),1.6,Vector2.RIGHT)
-		center(x+53,222,Raid.ROLES[p.role],CLASS[p.role])
-	button(96,269,100,32,"방 나가기","leave")
+		var p=raid.party.values()[i]
+		var col=CLASS[p.role]
+		var label=p.name.left(8) if p.name!="" else "P"+str(i+1)
+		center(x+65,114,label,col,12)
+		sprite(art.heroes[p.role*4],Vector2(x+65,162+round(2*sin(anim*3+i))),.75)
+		center(x+65,195,Raid.ROLES[p.role],MILK)
+		center(x+65,216,"방장" if p.peer==1 else ("준비 완료" if p.ready else "선택 중"),GREEN if p.ready else PALE,11)
+		if p.peer==me:
+			button(x+5,191,22,23,"‹","class_prev")
+			button(x+103,191,22,23,"›","class_next")
+	button(52,251,102,30,"방 나가기","leave")
 	if me==1:
-		button(203,269,102,32,"친구 초대","steam_invite")
-		button(312,269,101,32,"로비 ID 복사","steam_copy")
-		button(420,269,122,32,"원정 시작","start",true)
-		button(196,305,248,19,"동료 봇 설정   "+str(mini(bot_capacity(),bot_count))+"명","bot_setup")
-
+		button(161,251,105,30,"친구 초대","steam_invite")
+		button(273,251,119,30,"ID 복사","steam_copy")
+		if raid.prepared():
+			button(399,251,187,30,"원정 시작    Z","start",true)
+		else:
+			center(492,259,"동료 준비 대기 중",PALE)
+		button(198,293,244,29,"동료 봇 설정   "+str(mini(bot_capacity(),bot_count))+"명","bot_setup")
+	else:
+		button(393,251,193,30,"준비 취소" if raid.party[me].ready else "준비 완료    Z","ready",true)
+		center(320,297,"좌우 방향키로 직업 변경   ·   Z로 준비",BLUE)
 
 func bot_capacity() -> int:
 	return 3 if screen=="title" else maxi(0,4-raid.party.size())
@@ -335,8 +328,8 @@ func guide():
 		["빨간 칸","테두리의 시간이 다 되기 전에 안전한 칸으로 이동"],
 		["X","파란 칸에서 카운터 성공 시 본인 게이지 +8%"],
 		["구조","쓰러진 동료와 같은 칸 또는 상하좌우에서 2.4초 유지"],
-		["개인 가방","잡몹 3웨이브 후 구매 · R 회전 · 우클릭 취소"],
-		["시너지","다른 색 장비의 변을 붙이면 내 능력치 증가"]]
+		["무력화","보라색 막대가 차면 4.3초간 피해 1.8배"],
+		["보스 연전","두 보스를 연속으로 격파 · 전멸 시 현재 보스 재도전"]]
 	for i in tips.size():
 		var yy=70+i*27
 		text_at(91,yy,tips[i][0],BLUE if i==4 else GOLD)
@@ -375,43 +368,17 @@ func rolling_die(at,cell,count,left,tint):
 			var size=1.45+1.05*(1.-fade)
 			box(p.x-size,p.y-size,2*size,2*size,dot)
 
-const ENEMY_COLORS=[Color("ff9967"),Color("f1be65"),Color("ec7685"),Color("9eaaff"),Color("bc83ea"),Color("7ddac9")]
-const MASKS=[
-	["..2......2..","..32.22.23..","..23333332..",".2334443332.","233333333332","231113311132","231413314132",".2223333222.","..22....22.."],
-	["......3.....",".....343....","....34433...","...3443332..","..233333332.","223111111322",".2314411412.","..22222222..","..32....23.."],
-	["..32....23..","..33222233..","..23344332..","..23144132..","..23333332..","..22222222..",".2333443332.","233112211332","222222222222"],
-	["3..........3","433..33..334","343323323343","233334433332",".2331111332.","..23144132..",".3323333233.","232..22..232","2..........2"],
-	[".....44.....","....4334....","...32..23...","..32.33.23..",".32.3443.23.","..32.33.23..","...32..23...","....2332....",".....22....."],
-	[".....33.....","....3443....","...344332...","..33333332..",".3311331132.",".3314331432.","..22333322..","...233223...","..32.2..23.."]]
-
-func draw_mob(m):
-	var c=GOLD if m.kind==5 and m.index==3 else ENEMY_COLORS[m.kind]
-	var bob=round(sin(anim*5+m.index)*3)
-	var at=m.pos+Vector2(0,bob)
-	var lines=MASKS[m.kind]
-	var pal=[INK,INK,c.darkened(.45),c,MILK]
-	draw_circle(m.pos+Vector2(0,10),21,Color(INK,.65))
-	for y in lines.size():
-		for x in lines[y].length():
-			var k=int(lines[y][x])
-			if k:
-				box(at.x-27+x*4.5-1,at.y-21+y*4.5-1,6.5,6.5,INK)
-	for y in lines.size():
-		for x in lines[y].length():
-			var k=int(lines[y][x])
-			if k:
-				box(at.x-27+x*4.5,at.y-21+y*4.5,4.5,4.5,pal[k])
-	bar(at.x-24,at.y+22,48,5,float(m.hp)/m.max,c)
-
 func board():
 	var b=raid.boss
 	var mine=raid.party[me]
 	var edge=[Color("b17a52"),Color("9d83ac"),Color("6b98a3"),Color("a48b61")][raid.stage]
 	var base=[Color("392735"),Color("29263e"),Color("192e42"),Color("292639")][raid.stage]
-	box(32,56,578,256,Color("0e0a16bb"))
-	box(31,54,578,256,edge.darkened(.23))
-	box(32,55,576,254,Color("151221"))
-	for c in raid.pack.holes:
+	box(32,55,576,254,Color("16142768"))
+	draw_rect(Rect2(31,54,578,256),edge,false,1)
+	for x in [31,609]:
+		for y in [54,310]:
+			spark(Vector2(x,y),GOLD,3)
+	for c in raid.run.holes:
 		var pit=Raid.point(c)/1.5
 		box(pit.x-25,pit.y-24,50,48,Color("0e0b18"))
 		for i in 6:
@@ -432,10 +399,10 @@ func board():
 		if light:
 			face=face.lerp(Color("ff9476"),b.slam*2.6)
 		var border=tint if risk else (GREEN if safe else face.lightened(.18))
-		box(x,y,50,48,border)
-		box(x+1,y+1,48,46,face)
-		box(x+1,y+45,48,2,face.darkened(.28))
-		box(x+2,y+1,46,1,face.lightened(.09))
+		draw_rect(Rect2(x+.5,y+.5,49,47),Color(border,.96 if risk or safe else .75),false,1)
+		box(x+1,y+1,48,46,Color(face,.91 if risk or safe or light else .55))
+		box(x+1,y+45,48,2,Color(face.darkened(.28),.64))
+		box(x+2,y+1,46,1,Color(face.lightened(.09),.45))
 		if not risk:
 			for side in [x+3,x+45]:
 				box(side,y+3,2,2,Color(edge,.5))
@@ -447,17 +414,17 @@ func board():
 			for corner in [Vector2(4,4),Vector2(45,4),Vector2(4,41),Vector2(45,41)]:
 				box(x+corner.x-1,y+corner.y-1,3,3,tint)
 		var count=raid.zones[cell]
-		var rolling=raid.pack.rolling.get(cell,0.)
+		var rolling=raid.run.rolling.get(cell,0.)
 		if cell in b.cracks:
 			draw_polyline(PackedVector2Array([at+Vector2(-21,-22),at+Vector2(-3,-6),at+Vector2(-9,2),at+Vector2(19,22)]),INK,3.)
 		var dots=(MILK if risk else (GOLD if count>=5 else Color("c3b5b8")))
 		if safe:
 			dots=GREEN.lightened(.28)
-		if rolling>0 and count:
+		if rolling>0 and count and raid.phase!="intro":
 			rolling_die(at,cell,count,rolling,dots)
 		elif not count and not risk:
 			spark(at,face.lightened(.12),2)
-		for offset in (DOTS[count-1] if count and rolling<=0 else []):
+		for offset in (DOTS[count-1] if count and (rolling<=0 or raid.phase=="intro") else []):
 			var pt=at+offset*9
 			box(pt.x-2,pt.y-1,5,5,Color("151224a0"))
 			box(pt.x-2,pt.y-1,5,3,dots)
@@ -469,17 +436,11 @@ func board():
 				break
 		if cell==mine.cell and mine.hp>0:
 			draw_rect(Rect2(x+1,y+1,48,46),GOLD,false,2)
-		if not raid.pack.farm and cell==b.cell:
+		if cell==b.cell:
 			draw_rect(Rect2(x+1,y+1,48,46),RED,false,2)
 
 func boss_art():
 	var b=raid.boss
-	if raid.pack.farm:
-		for mob in raid.pack.mobs:
-			if mob.hp<=0:
-				continue
-			draw_mob(mob)
-		return
 	var frame=3 if b.mode=="groggy" else (2 if b.slam>0 else int(not b.hazard.is_empty()))
 	var lift=round(3*sin(anim*3)+slump*16)
 	var brightness=1.+b.flash*2.
@@ -600,16 +561,12 @@ func hud():
 	var p=raid.party[me]
 	panel(158,4,324,31,Color("1a1525"),LINE)
 	text_at(168,6,"%02d:%02d"%[int(b.elapsed/60),int(b.elapsed)%60],PALE,10)
-	center(320,5,(Raid.Encounters.TITLES[raid.stage][raid.pack.wave-1]+"   %d / 3"%raid.pack.wave) if raid.pack.farm else Raid.NAMES[raid.stage],MILK,12)
-	panel(6,4,120,47,Color("1a1525ed"),LINE)
-	panel(513,30,119,22,Color("1a1525ed"),LINE)
-	text_at(12,5,"Lv.%d   %d G"%[p.level,p.gold],GOLD,12)
-	bar(12,23,105,6,p.xp/30.,GREEN)
-	text_at(12,32,"경험치 %d / 30"%p.xp,PALE,10)
-	text_at(626,32,"눈금 복원 %.1f초"%raid.pack.refresh,BLUE,10,2)
-	if p.notice>0:
-		box(204,5,232,15,Color("1a1525"))
-		center(320,5,("Lv.%d   "%p.level)+(Raid.TRAITS[p.role][0 if p.level==2 else 1] if p.level in [2,4] else "공격력 +6%   충전 +3%"),GOLD,11)
+	center(320,5,Raid.NAMES[raid.stage],MILK,12)
+	panel(12,5,128,29,Color("15142be8"),LINE)
+	text_at(21,12,Raid.DIFFICULTY[raid.run.difficulty],GOLD,11)
+	text_at(130,12,"보스  %d / 2"%(raid.run.leg+1),MILK,11,2)
+	panel(513,30,119,22,Color("15142be8"),LINE)
+	text_at(626,32,"눈금 복원 %.1f초"%raid.run.refresh,BLUE,10,2)
 	text_at(470,6,"%d%%"%ceili(100.*b.hp/b.max),GOLD,10,2)
 	bar(168,21,304,7,float(b.hp)/b.max,RED)
 	bar(168,28,304,4,b.stun/100.,CLASS[2])
@@ -623,18 +580,28 @@ func hud():
 	if b.song>0:
 		box(132,34,49,18,INK)
 		center(156,35,"♪ %.1f"%b.song,GREEN,10)
-	panel(30,315,407,41,Color("211a29"))
-	sprite(art.heroes[p.role*4],Vector2(53,333),.5)
-	text_at(77,319,"P%d"%(p.slot+1),GOLD)
-	text_at(181,319,"%d / %d"%[p.hp,p.max],MILK,11,2)
-	bar(76,338,106,9,float(p.hp)/p.max,RED)
-	sprite(art.spells[12+p.role],Vector2(204,335),.75)
-	text_at(222,319,Raid.SKILLS[p.role][0],GREEN if p.energy>=100 else MILK,11)
-	text_at(325,319,"%d%%"%int(p.energy),GOLD,11,2)
-	bar(222,338,103,9,p.energy/100.,GOLD)
-	sprite(art.props[8],Vector2(349,335),.75)
-	text_at(369,319,"카운터" if p.cd[1]<=0 else "%.1f초"%p.cd[1],BLUE,11)
-	bar(368,338,57,9,1.-p.cd[1]/5.,BLUE)
+	var role_color=CLASS[p.role]
+	panel(30,315,233,41,Color("17152aee"),role_color.darkened(.2))
+	var part=PORTRAITS.get_size()/2
+	var top=Vector2(p.role%2,int(p.role/2))*part
+	var side=part.y*.79
+	draw_texture_rect_region(PORTRAITS,Rect2(35,320,31,31),Rect2(top+part*Vector2(.55,.48)-Vector2.ONE*side*.5,Vector2.ONE*side))
+	text_at(72,317,"P%d"%(p.slot+1),role_color,10)
+	text_at(177,317,"%d / %d"%[p.hp,p.max],MILK,10,2)
+	bar(71,332,107,9,float(p.hp)/p.max,RED)
+	bar(71,343,107,6,p.energy/100.,GOLD)
+	for index in 2:
+		var x=185+37*index
+		var ratio=p.energy/100. if index==0 else 1.-p.cd[1]/Raid.COUNTER_COOLDOWN
+		var c=GOLD if index==0 else BLUE
+		panel(x,319,33,33,INK,c if ratio>=1 else LINE)
+		sprite(art.spells[12+p.role] if index==0 else art.props[8],Vector2(x+16,335),.65)
+		if ratio<1:
+			box(x+1,320,31,31,Color("100d22ab"))
+			center(x+16,327,"%d%%"%int(p.energy) if index==0 else "%.1f"%p.cd[1],MILK,11)
+		else:
+			spark(Vector2(x+30,321),c,2+int(sin(anim*6.)>0))
+		bar(x+2,347,29,4,ratio,c)
 	var row=0
 	for id in raid.party:
 		if id==me:
@@ -644,155 +611,45 @@ func hud():
 		var c=CLASS[q.role]
 		box(472,y,137,13,Color("191326e5"))
 		text_at(480,y-2,"P%d"%(q.slot+1),c,10)
-		bar(505,y+3,97,7,float(q.hp)/q.max,c)
+		bar(505,y+3,97,7,float(q.hp)/q.max if q.hp>0 else q.down/Raid.RESCUE_TIME,c if q.hp>0 else GREEN)
 		row+=1
 	if p.hp<=0:
 		center(320,279,"구조 대기 중   %.1f초"%(Raid.RESCUE_TIME-p.down),MILK,13)
 
-func bag_cell(at):
-	return Vector2i(((at-BAG_ORIGIN)/SLOT).floor())
-
-func chosen_item():
-	if bag_choice<3:
-		return raid.party[me].choices[bag_choice]
-	return raid.party[me].bag[bag_choice-3].item
-
-func preview_valid(cell):
-	var item=chosen_item()
-	var candidate=Raid.Bag.footprint(item,rotation_count,cell)
-	var bag=raid.party[me].bag
-	return Raid.Bag.links(bag,Raid.Bag.pieces(bag,bag_choice-3),item,candidate)!=null
-
-func draw_piece(cells,item,alpha=1.,bad=false):
-	var c=RED if bad else ELEMENT[item%3]
-	for cell in cells:
-		if not Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell):
-			continue
-		var at=BAG_ORIGIN+Vector2(cell)*SLOT
-		box(at.x+1,at.y+1,30,30,Color(c,alpha))
-		box(at.x+2,at.y+2,28,28,Color(c.darkened(.62),alpha))
-		for d in Raid.Grid.DIR:
-			if cell+d in cells:
-				var seam=at+Vector2(16,16)+Vector2(d)*15
-				box(seam.x-5,seam.y-5,10,10,Color(c.darkened(.62),alpha))
-		if cell==cells.front():
-			sprite(art.icons[item],at+Vector2(16,16),1.,false,Color(1,1,1,alpha))
-		else:
-			spark(at+Vector2(15,15),Color(c,alpha),3)
-
-func rewards():
-	var pack=raid.party[me]
-	var active=pack
-	var mine=not active.ready
-	if bag_version!=pack.version or not mine:
-		bag_choice=-1
-	var mouse=get_local_mouse_position()/2.
-	var cell=bag_cell(mouse)
-	var inside=Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell)
-	box(0,0,640,360,Color("0e0b19ba"))
-	panel(19,13,602,334,Color("211a29fc"),LINE)
-	text_at(37,22,"개인 상점",GOLD,20)
-	text_at(157,30,"Lv.%d   %d G"%[active.level,active.gold],GREEN if mine else PALE)
-	text_at(261,21,"Lv.2  "+Raid.TRAITS[active.role][0],GREEN,10)
-	text_at(261,35,"Lv.4  "+Raid.TRAITS[active.role][1],GOLD,10)
-	text_at(596,27,"개인 가방   /   P%d"%(active.slot+1),PALE,12,2)
-	box(37,53,563,1,LINE)
-	text_at(38,59,"장비를 가방에 배치하면 구매합니다" if mine else "동료의 선택을 기다리는 중",MILK,11)
-	for i in 3:
-		var item=active.choices[i]
-		var info=Raid.GEARS[item]
-		var c=ELEMENT[i]
-		var y=80+i*53
-		var rect=Rect2(36,y,244,47)
-		var glow=i==bag_choice or (mine and rect.has_point(mouse))
-		panel(36,y,244,47,INK.lerp(c,.2 if glow else .05),MILK if glow else c.darkened(.22))
-		sprite(art.icons[item],Vector2(60,y+23),1.)
-		text_at(83,y+4,info[0],c,13)
-		text_at(83,y+24,info[1]+" +%d%%"%info[2],MILK,11)
-		for d in Raid.Bag.footprint(item,rotation_count if i==bag_choice else 0,Vector2i.ZERO):
-			box(231+d.x*9,y+10+d.y*9,8,8,c)
-		var available=mine and i not in active.sold and active.gold>=Raid.PRICES[i]
-		if not available:
-			box(37,y+1,242,45,Color("170f2399"))
-		text_at(219,y+15,"완료" if i in active.sold else "%dG"%Raid.PRICES[i],GOLD if available else PALE,11,2)
-		if available:
-			buttons.append([rect,"pick_"+str(i)])
-	for i in 3:
-		var y=245+17*i
-		box(40,y+4,6,6,ELEMENT[i])
-		box(48,y+4,6,6,ELEMENT[(i+1)%3])
-		text_at(62,y,Raid.Bag.LINKS[i],PALE,10)
-		text_at(274,y,"×%d"%pack.stats[i+3],GOLD,10,2)
-	for x in 8:
-		for y in 6:
-			var at=BAG_ORIGIN+Vector2(x,y)*SLOT
-			box(at.x,at.y,31,31,Color("4d3945"))
-			box(at.x+1,at.y+1,29,29,Color("181424"))
-			spark(at+Vector2(15,15),Color("463647"),2)
-	for i in pack.bag.size():
-		var piece=pack.bag[i]
-		draw_piece(piece.cells,piece.item,.3 if i+3==bag_choice else 1.)
-	var forecast=pack.stats
-	var status="배치하여 구매 · 기존 장비도 클릭하여 이동"
-	if bag_choice>=0:
-		status="R 회전 · 우클릭 취소"
-		if bag_choice<3 and not auto_plan.retire.is_empty():
-			status="자동 배치 시 붉은 장비 %d개 교체"%auto_plan.retire.size()
-			for index in auto_plan.retire:
-				draw_piece(pack.bag[index].cells,pack.bag[index].item,.85,true)
-		if inside:
-			var item=chosen_item()
-			var cells=Raid.Bag.footprint(item,rotation_count,cell)
-			var links=Raid.Bag.links(pack.bag,Raid.Bag.pieces(pack.bag,bag_choice-3),item,cells)
-			draw_piece(cells,item,.84,links==null)
-			if links!=null:
-				var preview_bag=pack.bag.duplicate()
-				if bag_choice>=3:
-					preview_bag.remove_at(bag_choice-3)
-				preview_bag.append({"cells":cells,"item":item})
-				forecast=Raid.Bag.stats(preview_bag)
-			status="배치 불가" if links==null else "인접 시너지 %d개   ·   클릭하여 배치"%links.size()
-	elif inside:
-		var over=Raid.Bag.pieces(pack.bag).get(cell,-1)
-		if over>=0:
-			var entry=pack.bag[over]
-			var info=Raid.GEARS[entry.item]
-			status="P%d   %s   /   %s +%d%%"%[entry.slot+1,info[0],info[1],info[2]]
-	for i in 3:
-		var delta=forecast[i]-pack.stats[i]
-		var label=["탄","충전","스킬"][i]+" +%d%%"%pack.stats[i]
-		if delta!=0:
-			label+=" → %d%%"%forecast[i]
-		center(355+93*i,57,label,(RED if delta<0 else GOLD) if delta!=0 else ELEMENT[i],10 if delta!=0 else 11)
-	center(451,277,"다른 색의 변이 닿으면 개인 강화",GOLD,11)
-	if mine:
-		text_at(39,309,status,MILK,10)
-		if bag_choice<0:
-			button(427,302,173,29,"정리 완료 · 보스 진입","ready_shop",true)
-		else:
-			button(301,302,77,29,"회전 R","rotate")
-			button(384,302,65,29,"취소","cancel")
-			if bag_choice<3:
-				button(455,302,145,29,"자동 배치" if auto_plan.retire.is_empty() else "표시 장비 교체","auto",true)
-	else:
-		center(320,309,"준비 완료   %d / %d    ·    동료가 정리를 마치면 보스전에 진입합니다"%[raid.party.values().filter(func(q):return q.ready).size(),raid.party.size()],MILK,11)
+func entrance():
+	var elapsed=Raid.INTRO-raid.timer
+	var t=clampf(elapsed*3.,0.,1.)
+	var a=minf(t,clampf(raid.timer*3.,0.,1.))
+	box(0,0,640,360,Color("0d0b1ec5",a*.65))
+	if a<.05:
+		return
+	var c=[Color("ffbb83"),Color("dfa9ff")][raid.stage]
+	box(0,113,640,134,Color(INK,.91*a))
+	box(0,113,640*t,1,c)
+	box(640*(1-t),246,640*t,1,c)
+	sprite(art.monsters[raid.stage*4+1],Vector2(187-30*(1-t),179),1.,false,Color(Color.WHITE,a))
+	text_at(265,136,"B O S S    0%d     /     0 2"%(raid.run.leg+1),c,11)
+	text_at(263,158,Raid.NAMES[raid.stage],MILK,22)
+	text_at(265,199,"방향키  이동      Z  스킬      X  카운터",PALE,11)
+	bar(265,222,236,4,elapsed/Raid.INTRO,c)
 
 func end_screen(win):
 	box(0,0,640,360,Color("100f20b8"))
 	var rows=raid.party.values()
-	rows.sort_custom(func(a,b):return a.damage>b.damage)
-	var elapsed=maxf(.01,raid.boss.elapsed)
-	var total=maxf(1,raid.boss.max-raid.boss.hp)
-	text_at(44,21,"토벌 성공" if win else "토벌 실패",MILK if win else RED,25)
+	rows.sort_custom(func(a,b):return a.total+a.damage>b.total+b.damage)
+	var elapsed=maxf(.01,raid.run.time+raid.boss.elapsed)
+	var total=maxf(1,rows.reduce(func(sum,p):return sum+p.total+p.damage,0))
+	text_at(44,21,"원정 성공" if win else "전멸",MILK if win else RED,25)
 	if win:
 		sprite(art.props[12],Vector2(180,35),.75)
-	text_at(594,32,Raid.NAMES[raid.stage]+"   /   %.1f초"%elapsed,PALE,12,2)
+	text_at(594,32,Raid.DIFFICULTY[raid.run.difficulty]+"   ·   %d / 2    ·    재도전 %d회    ·    %.1f초"%[raid.run.leg+int(win),raid.run.retries,elapsed],PALE,12,2)
 	panel(42,69,556,197,INK,LINE)
 	text_at(57,78,"전투원",PALE)
 	text_at(303,78,"총 피해량",PALE,12,2)
 	text_at(378,78,"비중",PALE,12,2)
 	text_at(450,78,"DPS",PALE,12,2)
-	text_at(584,78,"성장",PALE,12,2)
+	text_at(530,78,"카운터",PALE,12,2)
+	text_at(584,78,"구조",PALE,12,2)
 	for i in rows.size():
 		var p=rows[i]
 		var y=101+39*i
@@ -803,16 +660,23 @@ func end_screen(win):
 			box(43,y,3,38,col)
 		sprite(art.heroes[p.role*4],Vector2(69,y+19),.36)
 		text_at(88,y+10,"P"+str(p.slot+1)+" "+Raid.ROLES[p.role]+(" · 나" if mine else ""),col,11)
-		text_at(303,y+5,str(p.damage),MILK,12,2)
-		bar(187,y+24,116,5,p.damage/total,col)
-		text_at(378,y+10,"%.1f%%"%(p.damage*100.0/total),MILK,12,2)
-		text_at(450,y+10,"%.1f"%(p.damage/elapsed),BLUE,12,2)
-		text_at(584,y+10,"Lv.%d   %d G"%[p.level,p.gold],GOLD,11,2)
-	button(42,291,145,35,"타이틀","leave")
+		text_at(303,y+5,str(p.total+p.damage),MILK,12,2)
+		bar(187,y+24,116,5,(p.total+p.damage)/total,col)
+		text_at(378,y+10,"%.1f%%"%((p.total+p.damage)*100.0/total),MILK,12,2)
+		text_at(450,y+10,"%.1f"%((p.total+p.damage)/elapsed),BLUE,12,2)
+		text_at(530,y+10,p.counters+p.blocks,GOLD,12,2)
+		text_at(584,y+10,p.rescues+p.saves,GREEN,12,2)
+	center(320,267,"누적 전투 기록   ·   재도전 이전의 실패 기록은 제외됩니다",PALE,10)
+	if me==1 and steam_room.lobby_id!=0:
+		button(42,291,145,35,"파티 재편성","regroup")
+	else:
+		button(42,291,145,35,"타이틀","leave")
 	if me==1:
-		button(247,291,162,35,"다시 사냥" if win else "재도전","retry",not win)
-		if win:
-			button(436,291,162,35,"다음 보스","advance",true)
+		if not win:
+			button(211,291,158,35,"처음부터","again")
+			button(379,291,219,35,Raid.SHORT[raid.stage]+" 재도전   ENTER","retry",true)
+		else:
+			button(348,291,250,35,"한 번 더   ENTER","again",true)
 	else:
 		center(520,300,"방장 선택 대기",BLUE)
 
@@ -841,7 +705,7 @@ func clear_scene():
 		if t>1.28:
 			center(320,150,Raid.NAMES[raid.stage]+" 격파!",GOLD,24)
 			sprite(art.props[13],Vector2(320,110),1.0)
-			center(320,189,"토벌 시간   %.1f초"%raid.boss.elapsed,MILK)
+			center(320,189,("다음 상대   "+Raid.SHORT[1-raid.stage]) if raid.run.leg==0 else "두 보스 토벌 완료",MILK)
 
 func _draw():
 	layer(2)
@@ -866,8 +730,9 @@ func _draw():
 			counter_banner()
 		elif raid.phase=="clear":
 			clear_scene()
-		elif raid.phase=="bag":
-			rewards()
+		elif raid.phase=="intro":
+			board()
+			entrance()
 		else:
 			end_screen(raid.phase=="victory")
 	if confirm_leave:

@@ -1,7 +1,6 @@
 extends RefCounted
 const Grid=preload("res://attacks.gd")
 
-const Encounters=preload("res://encounters.gd")
 
 # Reserve reaction time and a route on the actual board, including missing tiles.
 static func ensure_routes(r):
@@ -47,10 +46,6 @@ static func telegraph(r):
             return
         b.seed=r.rng.randi_range(0,35)
         b.target=living[b.seed%living.size()]
-        if r.pack.farm:
-            Encounters.warn(r,living)
-            ensure_routes(r)
-            return
         b.cell=r.chase(b.cell,b.target)
         if r.stage==1:
             b.cell=r.chase(b.cell,b.target)
@@ -113,6 +108,7 @@ static func telegraph(r):
                 b.hazard.erase(c)
                 b.cracks.erase(c)
                 break
+    b.time*=[1.28,1.,.9][r.run.difficulty]
     ensure_routes(r)
     b.length=b.time
     r.event("alarm")
@@ -134,19 +130,17 @@ static func advance(r,dt):
         else:
             telegraph(r)
     else:
-        if r.pack.farm:
-            Encounters.resolve(r)
         b.impact=b.hazard
         b.slam=.24
         for p in r.party.values():
             if p.hp>0 and p.cell in b.hazard:
-                p.hp=maxi(0,p.hp-(14 if r.pack.farm else (41 if b.kind==7 else 34)))
+                p.hp=maxi(0,p.hp-(roundi((41 if b.kind==7 else 34)*[.69,1.,1.1][r.run.difficulty])))
                 p.flash=.24
                 b.missed=true
                 r.event("hurt")
         if not b.cracks.is_empty():
             r.fracture()
-        elif b.kind>=0 and b.beat==0 and not r.pack.holes.is_empty():
+        elif b.kind>=0 and b.beat==0 and not r.run.holes.is_empty():
             r.restore()
         b.beat+=1
         if b.beat>=b.count:
@@ -154,6 +148,6 @@ static func advance(r,dt):
                 b.stun=minf(100,b.stun+32)
                 r.event("counter")
             b.beat=0
-            rest(b,.58 if r.pack.farm else .37)
+            rest(b,.37)
         else:
             telegraph(r)

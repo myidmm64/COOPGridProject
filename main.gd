@@ -41,6 +41,8 @@ func to_title():
     input_by_id.clear()
     me=1
     screen="title"
+    help=false
+    tapped=Vector2i.ZERO
     pending=0
     connecting=false
     confirm_leave=false
@@ -85,6 +87,8 @@ func steam_connected(peer: MultiplayerPeer, hosting: bool):
     net=peer
     if hosting:
         raid.stage=chosen
+        raid.run.first=chosen
+        raid.run.difficulty=difficulty
         raid.add_player(1,selected,steam_room.display_name())
         screen="run"
         connecting=false
@@ -144,10 +148,13 @@ func receive_frame(data:PackedByteArray):
     var old=raid.phase
     raid.read_state(values)
     if old!=raid.phase:
+        confirm_leave=false
+        help=false
+        buttons.clear()
         pending=0
         last_dir=Vector2i.ZERO
         tapped=Vector2i.ZERO
-        bag_choice=-1
+        pilots.clear()
     connecting=false
     screen="run"
 
@@ -159,7 +166,7 @@ func receive_audio(events:Array):
 @rpc("any_peer","call_remote","reliable")
 func command_remote(round_id:int,move:Vector2i,bits:int,press:Vector2i):
     var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or raid.phase!="battle" or raid.pack.round!=round_id:
+    if me!=1 or not raid.party.has(id) or raid.phase!="battle" or raid.run.round!=round_id:
         return
     if move!=Vector2i.ZERO and move not in Raid.Grid.DIR:
         return
@@ -167,25 +174,24 @@ func command_remote(round_id:int,move:Vector2i,bits:int,press:Vector2i):
     input_by_id[id]=[move,previous[1]|(bits&10),press if press in Raid.Grid.DIR else previous[2]]
 
 @rpc("any_peer","call_remote","reliable")
-func place_remote(version:int,option:int,turns:int,cell:Vector2i,auto_place:bool):
+func lobby_remote(role:int,ready:bool):
     if me==1:
-        raid.place(multiplayer.get_remote_sender_id(),version,option,turns,cell,auto_place)
+        raid.configure(multiplayer.get_remote_sender_id(),role,ready)
         dirty=true
 
-func place_here(cell,auto_place=false):
-    if raid.phase!="bag" or raid.party[me].ready or bag_choice<0 or bag_version!=raid.party[me].version:
+func lobby_input(role,ready):
+    if raid.phase!="lobby" or not raid.party.has(me):
         return
-    if not auto_place and not preview_valid(cell):
-        return
+    selected=posmod(role,4)
     if me==1:
-        raid.place(me,bag_version,bag_choice,rotation_count,cell,auto_place)
+        raid.configure(1,selected,true)
+        dirty=true
     else:
-        place_remote.rpc_id(1,bag_version,bag_choice,rotation_count,cell,auto_place)
-    bag_choice=-1
-    rotation_count=0
-    sound.play("select")
+        lobby_remote.rpc_id(1,selected,ready)
 
 func begin_run(index):
+    if me!=1 or not raid.prepared():
+        return
     pilots.clear()
     if net:
         net.refuse_new_connections=true
@@ -193,12 +199,13 @@ func begin_run(index):
     input_by_id.clear()
     pending=0
     screen="run"
+    buttons.clear()
     bot_setup_open=false
     if raid.phase=="lobby":
         raid.add_bots(bot_count,bot_roles,bot_levels)
-    bag_choice=-1
     tapped=Vector2i.ZERO
-    raid.start(index)
+    raid.start(index,difficulty)
+    dirty=true
     sync_left=0
     message=""
 
@@ -219,23 +226,12 @@ func activate(action):
         return
     if action.begins_with("role"):
         selected=int(action.right(1))
-    elif action.begins_with("pick_") and raid.phase=="bag":
-        bag_choice=int(action.trim_prefix("pick_"))
-        bag_version=raid.party[me].version
-        rotation_count=0
-        if bag_choice<3:
-            auto_plan=Raid.Bag.plan(raid.party[me].bag,chosen_item())
     else:
         match action:
-            "ready_shop":
-                var version=raid.party[me].version
-                if me==1:
-                    raid.place(me,version,-1,0,Vector2i.ZERO)
-                else:
-                    place_remote.rpc_id(1,version,-1,0,Vector2i.ZERO,false)
-            "rotate": rotation_count=(rotation_count+1)%4
-            "cancel": bag_choice=-1
-            "auto": place_here(Vector2i.ZERO,true)
+            "difficulty": difficulty=(difficulty+1)%3
+            "class_prev": lobby_input(raid.party[me].role-1,false)
+            "class_next": lobby_input(raid.party[me].role+1,false)
+            "ready": lobby_input(raid.party[me].role,not raid.party[me].ready)
             "solo": solo()
             "bot_setup": bot_setup_open=true
             "bot_done": bot_setup_open=false
@@ -257,11 +253,22 @@ func activate(action):
                 DisplayServer.clipboard_set(str(steam_room.lobby_id))
                 message="Steam 로비 ID를 복사했습니다."
             "start": begin_run(chosen)
-            "retry": begin_run(raid.stage)
-            "again": begin_run(raid.stage)
+            "retry":
+                if me==1 and raid.phase=="defeat":
+                    raid.retry()
+                    dirty=true
+                    pilots.clear()
+            "regroup":
+                if me==1 and net and raid.phase in ["victory","defeat"]:
+                    raid.regroup()
+                    net.refuse_new_connections=false
+                    steam_room.lock_room(false)
+                    message=""
+                    dirty=true
+                    buttons.clear()
+            "again": begin_run(raid.run.first)
             "boss_prev": chosen=posmod(chosen-1,2)
             "boss_next": chosen=(chosen+1)%2
-            "advance": begin_run((raid.stage+1)%2)
             "leave": to_title()
             "resume": confirm_leave=false
             "mute": sound.enabled=not sound.enabled
@@ -313,8 +320,22 @@ func _input(e):
         if screen=="title" and not help:
             if e.keycode in range(KEY_1,KEY_5):
                 selected=e.keycode-KEY_1
-            if e.keycode==KEY_ENTER:
+            if e.keycode in [KEY_LEFT,KEY_RIGHT]:
+                selected=posmod(selected+(1 if e.keycode==KEY_RIGHT else -1),4)
+                sound.play("select")
+            if e.keycode in [KEY_UP,KEY_DOWN]:
+                difficulty=posmod(difficulty+(1 if e.keycode==KEY_DOWN else -1),3)
+            if e.keycode in [KEY_ENTER,KEY_Z]:
                 solo()
+            return
+        if screen=="run" and raid.phase!="battle" and not help and not confirm_leave:
+            if raid.phase=="lobby":
+                if e.keycode in [KEY_LEFT,KEY_RIGHT]:
+                    activate("class_prev" if e.keycode==KEY_LEFT else "class_next")
+                elif e.keycode in [KEY_ENTER,KEY_Z]:
+                    activate("start" if me==1 else "ready")
+            elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory"]:
+                activate("retry" if raid.phase=="defeat" else "again")
             return
     if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 
@@ -324,21 +345,6 @@ func _input(e):
                 activate(item[1])
                 return
     if screen!="run" or help or confirm_leave:
-        return
-    if raid.phase=="bag" and not raid.party[me].ready:
-        if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
-            var cell=bag_cell(e.position/2.)
-            if Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell):
-                if bag_choice>=0:
-                    place_here(cell)
-                else:
-                    var i=Raid.Bag.pieces(raid.party[me].bag).get(cell,-1)
-                    if i>=0:
-                        activate("pick_"+str(3+i))
-        if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
-            bag_choice=-1
-        if e is InputEventKey and e.physical_keycode==KEY_R:
-            activate("rotate")
         return
     if raid.phase!="battle":
         return
@@ -378,7 +384,7 @@ func _physics_process(dt):
         command=controls()
     if me!=1:
         if raid.phase=="battle" and (command[0]!=last_dir or command[1] or command[2]!=Vector2i.ZERO):
-            command_remote.rpc_id(1,raid.pack.round,command[0],command[1],command[2])
+            command_remote.rpc_id(1,raid.run.round,command[0],command[1],command[2])
             last_dir=command[0]
         pending=0
         tapped=Vector2i.ZERO
@@ -397,6 +403,9 @@ func _physics_process(dt):
             cmd[1]=0
             cmd[2]=Vector2i.ZERO
         if previous!=raid.phase:
+            buttons.clear()
+            if raid.phase=="intro":
+                pilots.clear()
             dirty=true
             input_by_id.clear()
         for key in raid.events:

@@ -7,7 +7,6 @@ var monsters=[]
 var select=[]
 var grounds=[]
 var skies=[]
-var icons=[]
 var spells=[]
 var bursts=[]
 var props=[]
@@ -30,7 +29,6 @@ func build():
     flight=grid("flight")
     monsters=grid("monsters")
     select=grid("select",2)
-    icons=grid("icons")
     spells=grid("spells")
     bursts=grid("bursts")
     props=grid("props")

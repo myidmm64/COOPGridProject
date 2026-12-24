@@ -6,7 +6,7 @@ signal invited(lobby_id: int)
 
 const APP_ID=480
 const GAME_TAG="star-grove-raid"
-const PROTOCOL="hunt-steam-10"
+const PROTOCOL="rush-steam-11"
 const VIRTUAL_PORT=21452
 const SUCCESS=1
 
@@ -93,9 +93,9 @@ func stop():
         initialized=false
         available=false
 
-func lock_room():
+func lock_room(locked=true):
     if lobby_id!=0:
-        api.setLobbyJoinable(lobby_id,false)
+        api.setLobbyJoinable(lobby_id,not locked)
 
 func show_invite() -> bool:
     if lobby_id==0 or not api.isOverlayEnabled():

@@ -19,8 +19,14 @@ func _initialize():
     var p=r.party[1]
     var q=r.party[25]
     var c=Vector2i(3,2)
+    check(not r.prepared(),"pending")
+    r.configure(25,3,true)
+    check(r.prepared() and q.role==3,"ready")
+    r.configure(25,2,true)
     for k in 7:
-        r.start(0,true)
+        r.start(0)
+        check(r.phase=="intro","boss intro")
+        r.step(2.,{})
         r.zones[c]=k
         r.step(DT,{1:[Vector2i.ZERO,0,Vector2i.RIGHT]})
         check(p.cell==c and p.pos!=Raid.point(c),"instant step")
@@ -33,7 +39,7 @@ func _initialize():
         for j in 12:
             r.step(DT,{})
         r.restore()
-        check(r.zones[c]>0 and c in r.pack.rolling,"roll")
+        check(r.zones[c]>0 and c in r.run.rolling,"roll")
     r.boss.cracks=[c]
     r.fracture()
     check(not r.can_enter(c),"broken tile")
@@ -45,21 +51,22 @@ func _initialize():
     r.boss.hazard=[c]
     r.step(DT,{1:[Vector2i.ZERO,2,Vector2i.RIGHT]})
     check(p.energy==8 and q.energy==0 and r.boss.mode=="rest","move and counter")
-    for i in 9:
-        r.loot()
-    check(p.level==4 and p.gold==108 and q.xp==0,"growth")
-    r.reward_phase()
-    check(r.place(1,p.version,0,0,Vector2i.ZERO,true),"buy")
-    check(not r.place(1,p.version,0,0,Vector2i.ZERO,true),"duplicate")
-    check(q.gold==108 and q.bag.is_empty() and p.gold==73,"private")
-    check(r.place(1,p.version,1,0,Vector2i.ZERO,true) and p.stats[3]>0,"synergy")
-    check(not r.place(1,p.version,2,0,Vector2i.ZERO,true),"insufficient gold")
-    r.place(1,p.version,-1,0,Vector2i.ZERO)
+    check(p.blocks==1,"successful counter")
+    p.energy=100.
+    r.skill(p)
+    check(p.energy==0 and p.cutin>0,"skill")
+    r.boss.hp=0
     r.step(DT,{})
-    check(r.phase=="bag","waiting")
-    r.place(25,q.version,-1,0,Vector2i.ZERO)
+    check(r.phase=="clear","clear animation")
+    r.step(3.,{})
+    check(r.phase=="intro" and r.stage==1 and p.counters==1,"direct next")
+    r.step(2.,{})
+    p.hp=0
+    q.hp=0
     r.step(DT,{})
-    check(r.phase=="battle" and not r.pack.farm,"boss entry")
+    check(r.phase=="defeat","wipe")
+    r.retry()
+    check(r.stage==1 and r.run.leg==1 and p.counters==1 and r.run.retries==1,"checkpoint")
     var clone=Raid.new()
     var wire=var_to_bytes(r.state()).compress(FileAccess.COMPRESSION_DEFLATE)
     clone.read_state(bytes_to_var(wire.decompress_dynamic(262144,FileAccess.COMPRESSION_DEFLATE)))
@@ -67,31 +74,28 @@ func _initialize():
     r=Raid.new()
     r.rng.seed=32
     r.add_bots(4,[0,1,2,3])
-    var kinds={}
-    for stage in 2:
-        r.start(stage)
-        var waves={}
+    for difficulty in 3:
+        r.start(difficulty%2,difficulty)
+        var seen=[]
         var bursts={}
-        var moved=false
         var broken=false
-        var shop=false
-        for i in 12000:
+        var moved=false
+        for i in 24000:
             r.step(DT,{})
-            if r.pack.farm:
-                waves[r.pack.wave]=r.pack.mobs.size()
-                for m in r.pack.mobs:
-                    kinds[m.kind]=true
-            elif r.boss.mode=="core":
+            if r.phase=="battle" and r.stage not in seen:
+                seen.append(r.stage)
+            if r.boss.mode=="core":
                 bursts[r.boss.count]=true
-            shop=shop or r.phase=="bag"
-            broken=broken or not r.pack.holes.is_empty()
+            broken=broken or not r.run.holes.is_empty()
             moved=moved or r.boss.cell!=Raid.Grid.CENTER
             if r.phase in ["victory","defeat"]:
                 break
-        check(waves=={1:2,2:3,3:4},"wave counts")
-        check(bursts.has(5) and bursts.has(6),"core sequences")
-        print("stage ",stage," ",r.phase," in ",r.clock)
-        check(shop and moved and broken and r.phase=="victory","full stage")
-    check(kinds.size()==6,"all enemy types")
+        print(difficulty," ",seen," ",r.phase," ",r.run.time+r.clock)
+        check(seen==[difficulty%2,1-difficulty%2],"order")
+        check(bursts.has(5) and bursts.has(6) and moved and broken,"boss patterns")
+        check(r.phase=="victory","two bosses")
+        check(r.party.values().all(func(a):return a.total>0 and a.damage>0),"damage totals")
+    r.regroup()
+    check(r.phase=="lobby" and r.party.is_empty(),"remove bots")
     print(checks," checks, failed=",failed)
     quit(int(failed))
