@@ -2,7 +2,7 @@ extends "res://view.gd"
 
 const PORT=16542
 const SEND_INTERVAL=1.0/30.0
-var net:ENetMultiplayerPeer
+var net:MultiplayerPeer
 var input_by_id={}
 var pending=0
 var sync_left=0.0
@@ -13,6 +13,15 @@ var released_for=0.0
 
 func _ready():
     art.build()
+    steam_room.setup()
+    steam_room.failed.connect(steam_failure)
+    steam_room.ready_to_connect.connect(steam_connected)
+    steam_room.invited.connect(steam_invite_received)
+    steam_room.initialize(false)
+    var arguments=OS.get_cmdline_args()+OS.get_cmdline_user_args()
+    var invite_index=arguments.find("+connect_lobby")
+    if invite_index>=0 and invite_index+1<arguments.size() and arguments[invite_index+1].is_valid_int():
+        steam_invite_received(arguments[invite_index+1].to_int(),0)
     add_child(sound)
     multiplayer.peer_disconnected.connect(left)
     multiplayer.connected_to_server.connect(connected)
@@ -29,6 +38,7 @@ func to_title():
         multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
         net.close()
         net=null
+    steam_room.leave()
     raid=Raid.new()
     input_by_id.clear()
     me=1
@@ -41,8 +51,60 @@ func to_title():
     dirty=true
 
 func disconnected():
+    if screen=="steam" and connecting:
+        steam_failure("Steam 방에 연결할 수 없거나 방이 닫혔습니다.")
+        return
     to_title()
     message="방에 연결할 수 없거나 연결이 종료됐어요."
+
+func _exit_tree():
+    if net:
+        multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
+        net.close()
+        net=null
+    steam_room.stop()
+
+func steam_failure(reason):
+    if net and connecting:
+        multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
+        net.close()
+        net=null
+        me=1
+    steam_room.leave()
+    connecting=false
+    screen="steam"
+    message=reason
+
+func steam_invite_received(id, _friend):
+    if id<=0 or net or connecting or screen=="run":
+        return
+    steam_address=str(id)
+    screen="steam"
+    message="Steam 초대를 받았습니다. 참가 버튼을 누르세요."
+
+func steam_connected(peer: MultiplayerPeer, hosting: bool):
+    net=peer
+    if hosting:
+        raid.stage=chosen
+        raid.add_player(1,selected)
+        screen="run"
+        connecting=false
+        message=""
+    else:
+        connection_timer=25.0
+        message="Steam 방장과 연결 중…"
+    multiplayer.multiplayer_peer=net
+
+func start_steam(hosting: bool):
+    if connecting:
+        return
+    if not hosting and (not steam_address.is_valid_int() or steam_address.to_int()<=0):
+        message="복사한 Steam 로비 ID를 입력하세요."
+        return
+    connecting=steam_room.host() if hosting else steam_room.join(steam_address.to_int())
+    if connecting:
+        connection_timer=25.0
+        message="Steam 로비에 연결 중…"
 
 func host():
     net=ENetMultiplayerPeer.new()
@@ -91,7 +153,10 @@ func register(role:int):
     if me!=1 or not net:
         return
     var id=multiplayer.get_remote_sender_id()
-    if raid.phase!="lobby" or raid.party.size()>=4 or raid.party.has(id):
+    var valid_member=true
+    if steam_room.lobby_id!=0:
+        valid_member=steam_room.member(net.get_steam_id_for_peer_id(id))
+    if raid.phase!="lobby" or raid.party.size()>=4 or raid.party.has(id) or not valid_member:
         net.disconnect_peer(id)
         return
     raid.add_player(id,clampi(role,0,3))
@@ -139,6 +204,7 @@ func begin_run(index):
     pilots.clear()
     if net:
         net.refuse_new_connections=true
+        steam_room.lock_room()
     input_by_id.clear()
     pending=0
     screen="run"
@@ -170,6 +236,24 @@ func activate(action):
             "solo": solo()
             "prev": bot_count=posmod(bot_count-1,4)
             "next": bot_count=(bot_count+1)%4
+            "network":
+                screen="network"
+                message=""
+            "steam_menu":
+                screen="steam"
+                message=""
+                steam_room.initialize()
+            "steam_role_prev": selected=posmod(selected-1,4)
+            "steam_role_next": selected=(selected+1)%4
+            "steam_host": start_steam(true)
+            "steam_join": start_steam(false)
+            "steam_invite":
+                if not steam_room.show_invite():
+                    DisplayServer.clipboard_set(str(steam_room.lobby_id))
+                    message="오버레이를 열 수 없어 로비 ID를 복사했습니다."
+            "steam_copy":
+                DisplayServer.clipboard_set(str(steam_room.lobby_id))
+                message="Steam 로비 ID를 복사했습니다."
             "host": host()
             "join":
                 screen="address"
@@ -205,10 +289,20 @@ func _input(e):
         if e.keycode==KEY_ESCAPE:
             if help:
                 help=false
-            elif screen=="address" or raid.phase=="lobby":
+            elif screen in ["address","steam","network"] or raid.phase=="lobby":
                 to_title()
             else:
                 confirm_leave=not confirm_leave
+            return
+        if screen=="steam" and not connecting:
+            if e.keycode==KEY_BACKSPACE:
+                steam_address=steam_address.left(-1)
+            elif e.keycode==KEY_ENTER:
+                start_steam(false)
+            elif e.ctrl_pressed and e.keycode==KEY_V:
+                steam_address=DisplayServer.clipboard_get().strip_edges().left(19)
+            elif e.unicode in range(48,58):
+                steam_address=(steam_address+String.chr(e.unicode)).left(19)
             return
         if screen=="address" and not connecting:
             if e.keycode==KEY_BACKSPACE:
@@ -264,6 +358,9 @@ func impact(key):
         if me==1 and key in ["counter","ult","hit"]:
             if key!="hit" or raid.party.size()==1:
                 freeze=maxf(freeze,.012 if key=="hit" else .068)
+
+func _process(_dt):
+    steam_room.poll()
 
 func _physics_process(dt):
     if raid.phase!="vote":

@@ -29,6 +29,9 @@ var screen="title"
 var connecting=false
 var confirm_leave=false
 var message=""
+const SteamSession=preload("res://steam_session.gd")
+var steam_room=SteamSession.new()
+var steam_address=""
 var local_ip="127.0.0.1"
 var address=""
 var help=false
@@ -232,12 +235,40 @@ func title_screen():
     button(589,263,24,24,"›","next")
     center(511,267,"동료 봇   "+str(bot_count)+"명",MILK,12)
     button(15,311,177,35,"전투 시작   ENTER","solo",true)
-    button(199,311,124,35,"방 만들기","host")
-    button(330,311,124,35,"방 참가","join")
+    button(199,311,255,35,"멀티플레이","network")
     button(461,311,98,35,"도움말 F1","help")
     button(566,311,59,35,"♪ ON" if sound.enabled else "♪ OFF","mute")
     if message!="":
         center(101,207,message,RED,10)
+
+func network_screen():
+    draw_texture(art.skies[chosen],Vector2.ZERO)
+    box(0,0,640,360,Color("090815bd"))
+    panel(136,83,368,195)
+    center(320,99,"멀티플레이",GOLD,22)
+    button(155,138,330,34,"Steam 친구와 플레이","steam_menu",true)
+    button(155,184,160,30,"IP 방 만들기","host")
+    button(325,184,160,30,"IP로 참가","join")
+    button(155,228,330,30,"돌아가기","leave")
+
+func steam_screen():
+    draw_texture(art.skies[chosen],Vector2.ZERO)
+    box(0,0,640,360,Color("090815bd"))
+    panel(120,59,400,245)
+    center(320,76,"Steam 멀티플레이",GOLD,22)
+    center(320,107,Raid.ROLES[selected]+"  ·  "+("Steam 연결됨" if steam_room.available else "Steam 연결 대기"),BLUE,11)
+    if not connecting:
+        button(140,101,23,22,"‹","steam_role_prev")
+        button(477,101,23,22,"›","steam_role_next")
+    if not connecting:
+        button(140,129,360,34,"Steam 방 만들기","steam_host",true)
+    center(320,174,"초대를 수락하거나 Steam 로비 ID를 붙여넣으세요",PALE,11)
+    panel(140,195,247,30,INK,BLUE)
+    center(263,202,steam_address if steam_address!="" else "Steam 로비 ID",MILK if steam_address!="" else PALE,11)
+    if not connecting:
+        button(395,195,105,30,"참가","steam_join")
+    center(320,233,message,GOLD,10)
+    button(140,259,360,29,"돌아가기","leave")
 
 func address_screen():
     draw_texture(art.skies[chosen],Vector2.ZERO)
@@ -257,7 +288,11 @@ func lobby():
     box(0,0,640,360,Color("090815bd"))
     panel(76,32,488,296)
     center(320,47,Raid.NAMES[raid.stage],GOLD,24)
-    center(320,83,"방 주소   "+local_ip+"   ·   UDP 16542" if me==1 else "방장이 시작하면 전투에 참가합니다",BLUE)
+    if steam_room.lobby_id!=0:
+        center(320,82,"Steam 로비  "+str(steam_room.lobby_id),BLUE,11)
+        center(320,96,message if message!="" else "Steam 친구 전용  ·  최대 4명",PALE,10)
+    else:
+        center(320,83,"방 주소   "+local_ip+"   ·   UDP 16542" if me==1 else "방장이 시작하면 전투에 참가합니다",BLUE)
     for i in 4:
         var x=96+i*113
         panel(x,113,106,136,INK)
@@ -269,9 +304,14 @@ func lobby():
         center(x+53,122,("방장" if id==1 else "P"+str(i+1))+(" · 나" if me==id else ""),GOLD)
         character(p.role,Vector2(x+53,197),1.6,Vector2.RIGHT)
         center(x+53,222,Raid.ROLES[p.role],CLASS[p.role])
-    button(115,269,135,32,"방 나가기","leave")
+    button(96,269,100,32,"방 나가기","leave")
     if me==1:
-        button(264,269,257,32,"원정 시작  ·  봇 "+str(mini(4-raid.party.size(),bot_count))+"명 추가","start",true)
+        if steam_room.lobby_id!=0:
+            button(203,269,102,32,"친구 초대","steam_invite")
+            button(312,269,101,32,"로비 ID 복사","steam_copy")
+            button(420,269,122,32,"시작  ·  봇 "+str(mini(4-raid.party.size(),bot_count))+"명","start",true)
+        else:
+            button(264,269,257,32,"원정 시작  ·  봇 "+str(mini(4-raid.party.size(),bot_count))+"명 추가","start",true)
 
 func guide():
     buttons.clear()
@@ -901,6 +941,10 @@ func _draw():
     buttons.clear()
     if screen=="title":
         title_screen()
+    elif screen=="network":
+        network_screen()
+    elif screen=="steam":
+        steam_screen()
     elif screen=="address":
         address_screen()
     elif raid.phase=="lobby":
