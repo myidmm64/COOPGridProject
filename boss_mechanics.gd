@@ -19,6 +19,25 @@ static func telegraph(r):
             return
         b.seed=r.rng.randi_range(0,35)
         b.target=living[b.seed%living.size()]
+        if r.pack.farm:
+            b.mode="wind"
+            b.time=1.05
+            b.length=b.time
+            b.kind=-1
+            b.count=1
+            b.hazard=[]
+            for mob in r.pack.mobs:
+                if mob.hp<=0:
+                    continue
+                var goal=living[mob.index%living.size()]
+                mob.cell=r.chase(mob.cell,goal)
+                for c in r.zones:
+                    if r.beside(c,mob.cell) and not b.hazard.has(c):
+                        b.hazard.append(c)
+            return
+        b.cell=r.chase(b.cell,b.target)
+        if r.stage==1:
+            b.cell=r.chase(b.cell,b.target)
         b.beat=0
         if r.core_index<2 and b.hp<=b.max*[.72,.36][r.core_index]:
             r.core_index+=1
@@ -27,8 +46,8 @@ static func telegraph(r):
             b.missed=false
         elif r.pattern_index%4==2:
             b.kind=6
-            var delta=b.target-Grid.CENTER
-            b.side=(0 if delta.x<0 else 2) if abs(delta.x)>=2 else (1 if delta.y<0 else 3)
+            var delta=b.target-b.cell
+            b.side=(0 if delta.x<0 else 2) if abs(delta.x)>=abs(delta.y) else (1 if delta.y<0 else 3)
             b.count=1
             r.pattern_index+=1
         else:
@@ -45,28 +64,39 @@ static func telegraph(r):
         b.mode="core"
         b.time=1.9 if b.beat==0 else 1.26
         b.hint=Grid.CORE[r.stage]
-        if r.stage==3:
-            b.hint+=[" 짝수"," 홀수"][(b.seed+b.beat)%2]
         b.hint+="   %d / 4"%(b.beat+1)
     elif b.kind==6:
         b.mode="counter"
         b.time=1.95
-        b.hint="파란 칸에서 우클릭"
-    if r.stage==3 and b.kind==7 and b.beat==0:
-        # Supply both parities within a step of each tile for the alternating clock.
-        for cell in r.zones:
-            var opposite=false
-            for d in Grid.DIR:
-                var near=cell+d
-                if r.zones.has(near):
-                    if r.zones[near]%2!=r.zones[cell]%2:
-                        opposite=true
-            if not opposite:
-                r.zones[cell]=r.zones[cell]%6+1
+        b.hint="파란 칸에서 X"
+    if b.kind==7 and b.beat==0:
+        r.restore()
     b.hazard=[]
     for c in r.zones:
         if Grid.dangerous(r.stage,b.kind,c,b,r.zones[c]):
             b.hazard.append(c)
+    if b.kind==6 and b.hazard.is_empty():
+        b.side=(b.side+2)%4
+        for c in r.zones:
+            if Grid.front(c,b.side,b.cell):
+                b.hazard.append(c)
+    if b.kind<6:
+        for c in r.zones:
+            if r.beside(c,b.cell) and c not in b.hazard:
+                b.hazard.append(c)
+        if r.pattern_index%2==1 and not b.beat:
+            b.hint="균열 · 표시된 칸 붕괴"
+            for c in b.hazard:
+                if c!=b.cell and c.distance_squared_to(b.target)<=5:
+                    b.cracks.append(c)
+            if b.cracks.is_empty():
+                b.cracks=b.hazard.slice(0,3)
+    if b.kind!=6 and not r.zones.keys().any(func(c):return r.can_enter(c) and c not in b.hazard):
+        for c in r.zones:
+            if r.can_enter(c):
+                b.hazard.erase(c)
+                b.cracks.erase(c)
+                break
     b.length=b.time
     r.event("alarm")
 
@@ -91,10 +121,14 @@ static func advance(r,dt):
         b.slam=.24
         for p in r.party.values():
             if p.hp>0 and p.cell in b.hazard:
-                p.hp=maxi(0,p.hp-(41 if b.kind==7 else 34))
+                p.hp=maxi(0,p.hp-(14 if r.pack.farm else (41 if b.kind==7 else 34)))
                 p.flash=.24
                 b.missed=true
                 r.event("hurt")
+        if not b.cracks.is_empty():
+            r.fracture()
+        elif b.kind>=0 and b.beat==0 and not r.pack.holes.is_empty():
+            r.restore()
         b.beat+=1
         if b.beat>=b.count:
             if b.kind==7 and not b.missed:

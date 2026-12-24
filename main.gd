@@ -11,7 +11,7 @@ var dirty=true
 var tapped=Vector2i.ZERO
 var last_dir=Vector2i.ZERO
 var priority=Vector2i.ZERO
-const KEYS={KEY_W:Vector2i.UP,KEY_A:Vector2i.LEFT,KEY_S:Vector2i.DOWN,KEY_D:Vector2i.RIGHT}
+const KEYS={KEY_UP:Vector2i.UP,KEY_LEFT:Vector2i.LEFT,KEY_DOWN:Vector2i.DOWN,KEY_RIGHT:Vector2i.RIGHT}
 
 func _ready():
     art.build()
@@ -173,7 +173,7 @@ func place_remote(version:int,option:int,turns:int,cell:Vector2i,auto_place:bool
         dirty=true
 
 func place_here(cell,auto_place=false):
-    if raid.phase!="bag" or raid.pack.turn!=me or bag_choice<0 or bag_version!=raid.pack.version:
+    if raid.phase!="bag" or raid.party[me].ready or bag_choice<0 or bag_version!=raid.party[me].version:
         return
     if not auto_place and not preview_valid(cell):
         return
@@ -221,12 +221,18 @@ func activate(action):
         selected=int(action.right(1))
     elif action.begins_with("pick_") and raid.phase=="bag":
         bag_choice=int(action.trim_prefix("pick_"))
-        bag_version=raid.pack.version
+        bag_version=raid.party[me].version
         rotation_count=0
         if bag_choice<3:
-            auto_plan=Raid.Bag.plan(raid.pack.bag,chosen_item())
+            auto_plan=Raid.Bag.plan(raid.party[me].bag,chosen_item())
     else:
         match action:
+            "ready_shop":
+                var version=raid.party[me].version
+                if me==1:
+                    raid.place(me,version,-1,0,Vector2i.ZERO)
+                else:
+                    place_remote.rpc_id(1,version,-1,0,Vector2i.ZERO,false)
             "rotate": rotation_count=(rotation_count+1)%4
             "cancel": bag_choice=-1
             "auto": place_here(Vector2i.ZERO,true)
@@ -253,9 +259,9 @@ func activate(action):
             "start": begin_run(chosen)
             "retry": begin_run(raid.stage)
             "again": begin_run(raid.stage)
-            "boss_prev": chosen=posmod(chosen-1,4)
-            "boss_next": chosen=(chosen+1)%4
-            "advance": begin_run((raid.stage+1)%4)
+            "boss_prev": chosen=posmod(chosen-1,2)
+            "boss_next": chosen=(chosen+1)%2
+            "advance": begin_run((raid.stage+1)%2)
             "leave": to_title()
             "resume": confirm_leave=false
             "mute": sound.enabled=not sound.enabled
@@ -319,14 +325,14 @@ func _input(e):
                 return
     if screen!="run" or help or confirm_leave:
         return
-    if raid.phase=="bag" and raid.pack.turn==me:
+    if raid.phase=="bag" and not raid.party[me].ready:
         if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
             var cell=bag_cell(e.position/2.)
             if Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell):
                 if bag_choice>=0:
                     place_here(cell)
                 else:
-                    var i=Raid.Bag.pieces(raid.pack.bag).get(cell,-1)
+                    var i=Raid.Bag.pieces(raid.party[me].bag).get(cell,-1)
                     if i>=0:
                         activate("pick_"+str(3+i))
         if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
@@ -340,18 +346,15 @@ func _input(e):
         if e.physical_keycode in KEYS:
             tapped=KEYS[e.physical_keycode]
             priority=tapped
-        elif e.physical_keycode==KEY_E:
+        elif e.physical_keycode==KEY_Z:
             pending|=8
-    if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
-        pending|=2
+        elif e.physical_keycode==KEY_X:
+            pending|=2
 
 func impact(key):
     sound.play(key)
     if key in ["counter","ult","hurt","hit","clear"]:
         shake=maxf(shake,1.15 if key=="hit" else 3.7)
-        if me==1 and key in ["counter","ult","hit"]:
-            if key!="hit" or raid.party.size()==1:
-                freeze=maxf(freeze,.012 if key=="hit" else .068)
 
 func _process(_dt):
     steam_room.poll()

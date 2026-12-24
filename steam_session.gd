@@ -6,7 +6,7 @@ signal invited(lobby_id: int)
 
 const APP_ID=480
 const GAME_TAG="star-grove-raid"
-const PROTOCOL="grid-steam-8"
+const PROTOCOL="hunt-steam-9"
 const VIRTUAL_PORT=21452
 const SUCCESS=1
 
