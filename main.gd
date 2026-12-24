@@ -8,7 +8,10 @@ var sync_left=0.0
 var connection_timer=0.0
 var ui_lock=false
 var dirty=true
-var released_for=0.0
+var tapped=Vector2i.ZERO
+var last_dir=Vector2i.ZERO
+var priority=Vector2i.ZERO
+const KEYS={KEY_W:Vector2i.UP,KEY_A:Vector2i.LEFT,KEY_S:Vector2i.DOWN,KEY_D:Vector2i.RIGHT}
 
 func _ready():
     art.build()
@@ -142,6 +145,9 @@ func receive_frame(data:PackedByteArray):
     raid.read_state(values)
     if old!=raid.phase:
         pending=0
+        last_dir=Vector2i.ZERO
+        tapped=Vector2i.ZERO
+        bag_choice=-1
     connecting=false
     screen="run"
 
@@ -150,24 +156,34 @@ func receive_audio(events:Array):
     for key in events:
         impact(key)
 
-@rpc("any_peer","call_remote","unreliable_ordered",3)
-func move_remote(move:Vector2,aim:Vector2,attack:bool,target:Vector2):
+@rpc("any_peer","call_remote","reliable")
+func command_remote(round_id:int,move:Vector2i,bits:int,press:Vector2i):
     var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or not move.is_finite() or not aim.is_finite() or not target.is_finite():
+    if me!=1 or not raid.party.has(id) or raid.phase!="battle" or raid.pack.round!=round_id:
         return
-    var old=input_by_id.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
-    input_by_id[id]=[move.limit_length(),aim.normalized(),(old[2]&30)|int(attack),target.clamp(Vector2(-64,-64),Vector2(1024,600))]
+    if move!=Vector2i.ZERO and move not in Raid.Grid.DIR:
+        return
+    var previous=input_by_id.get(id,[Vector2i.ZERO,0,Vector2i.ZERO])
+    input_by_id[id]=[move,previous[1]|(bits&10),press if press in Raid.Grid.DIR else previous[2]]
 
 @rpc("any_peer","call_remote","reliable")
-func action_remote(action:int,aim:Vector2,move:Vector2):
-    var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or not aim.is_finite() or not move.is_finite():
+func place_remote(version:int,option:int,turns:int,cell:Vector2i,auto_place:bool):
+    if me==1:
+        raid.place(multiplayer.get_remote_sender_id(),version,option,turns,cell,auto_place)
+        dirty=true
+
+func place_here(cell,auto_place=false):
+    if raid.phase!="bag" or raid.pack.turn!=me or bag_choice<0 or bag_version!=raid.pack.version:
         return
-    if raid.phase=="vote":
-        raid.vote(id,action-64)
-    elif raid.phase=="battle" and action in [2,4,8,16]:
-        var old=input_by_id.get(id,[Vector2.ZERO,Vector2.RIGHT,0])
-        input_by_id[id]=[move.limit_length(),aim.normalized(),old[2]|action,old[3] if old.size()>3 else null]
+    if not auto_place and not preview_valid(cell):
+        return
+    if me==1:
+        raid.place(me,bag_version,bag_choice,rotation_count,cell,auto_place)
+    else:
+        place_remote.rpc_id(1,bag_version,bag_choice,rotation_count,cell,auto_place)
+    bag_choice=-1
+    rotation_count=0
+    sound.play("select")
 
 func begin_run(index):
     pilots.clear()
@@ -180,7 +196,8 @@ func begin_run(index):
     bot_setup_open=false
     if raid.phase=="lobby":
         raid.add_bots(bot_count,bot_roles,bot_levels)
-    vote_armed=false
+    bag_choice=-1
+    tapped=Vector2i.ZERO
     raid.start(index)
     sync_left=0
     message=""
@@ -190,8 +207,7 @@ func solo():
     begin_run(chosen)
 
 func activate(action):
-    if action.begins_with("vote") and not vote_armed:
-        return
+
     sound.play("select")
     if action.begins_with("bot_role_") or action.begins_with("bot_level_"):
         var index=int(action.right(1))
@@ -203,14 +219,17 @@ func activate(action):
         return
     if action.begins_with("role"):
         selected=int(action.right(1))
-    elif action.begins_with("vote"):
-        var n=int(action.right(1))
-        if me==1:
-            raid.vote(me,n)
-        else:
-            action_remote.rpc_id(1,64+n,Vector2.ZERO,Vector2.ZERO)
+    elif action.begins_with("pick_") and raid.phase=="bag":
+        bag_choice=int(action.trim_prefix("pick_"))
+        bag_version=raid.pack.version
+        rotation_count=0
+        if bag_choice<3:
+            auto_plan=Raid.Bag.plan(raid.pack.bag,chosen_item())
     else:
         match action:
+            "rotate": rotation_count=(rotation_count+1)%4
+            "cancel": bag_choice=-1
+            "auto": place_here(Vector2i.ZERO,true)
             "solo": solo()
             "bot_setup": bot_setup_open=true
             "bot_done": bot_setup_open=false
@@ -243,14 +262,13 @@ func activate(action):
             "help": help=not help
 
 func controls():
-    var movement=Vector2(
-        int(Input.is_physical_key_pressed(KEY_D))-int(Input.is_physical_key_pressed(KEY_A)),
-        int(Input.is_physical_key_pressed(KEY_S))-int(Input.is_physical_key_pressed(KEY_W))).normalized()
-    var pointer=screen_to_arena(get_local_mouse_position())
-    var aim=raid.party[me].pos.direction_to(pointer)
-    if aim==Vector2.ZERO:
-        aim=Vector2.RIGHT
-    return [movement,aim,int(Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))|pending,pointer-Raid.PROJECTILE_LIFT]
+    var held=Vector2i.ZERO
+    for key in KEYS:
+        if Input.is_physical_key_pressed(key):
+            held=KEYS[key]
+            if held==priority:
+                break
+    return [held,pending,tapped]
 
 func _input(e):
     if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
@@ -293,29 +311,39 @@ func _input(e):
                 solo()
             return
     if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
-        if raid.phase=="vote" and not vote_armed:
-            released_for=0.0
+
         for item in buttons:
             if item[0].has_point(e.position/2.0):
                 ui_lock=true
                 activate(item[1])
                 return
-    if screen!="run" or help or confirm_leave or raid.phase!="battle":
+    if screen!="run" or help or confirm_leave:
         return
-    var bit=0
+    if raid.phase=="bag" and raid.pack.turn==me:
+        if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
+            var cell=bag_cell(e.position/2.)
+            if Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell):
+                if bag_choice>=0:
+                    place_here(cell)
+                else:
+                    var i=Raid.Bag.pieces(raid.pack.bag).get(cell,-1)
+                    if i>=0:
+                        activate("pick_"+str(3+i))
+        if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
+            bag_choice=-1
+        if e is InputEventKey and e.physical_keycode==KEY_R:
+            activate("rotate")
+        return
+    if raid.phase!="battle":
+        return
     if e is InputEventKey:
-        bit={KEY_SPACE:4,KEY_E:8,KEY_R:16}.get(e.physical_keycode,0)
-    elif e is InputEventMouseButton:
-        if e.button_index==MOUSE_BUTTON_RIGHT:
-            bit=2
-        elif e.button_index==MOUSE_BUTTON_LEFT:
-            pending|=1
-    if bit>0:
-        if me==1:
-            pending|=bit
-        else:
-            var cmd=controls()
-            action_remote.rpc_id(1,bit,cmd[1],cmd[0])
+        if e.physical_keycode in KEYS:
+            tapped=KEYS[e.physical_keycode]
+            priority=tapped
+        elif e.physical_keycode==KEY_E:
+            pending|=8
+    if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_RIGHT:
+        pending|=2
 
 func impact(key):
     sound.play(key)
@@ -329,12 +357,6 @@ func _process(_dt):
     steam_room.poll()
 
 func _physics_process(dt):
-    if raid.phase!="vote":
-        vote_armed=false
-        released_for=0
-    elif not vote_armed:
-        released_for=0.0 if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) else released_for+dt
-        vote_armed=raid.timer<=22-Raid.VOTE_LOCK and released_for>=.32
     sound.select_score(chosen if screen=="title" else raid.stage)
     anim+=dt
     if freeze<=0 and (net or not (confirm_leave or help)):
@@ -348,14 +370,15 @@ func _physics_process(dt):
     if screen!="run":
         return
     sync_left-=dt
-    var command=[Vector2.ZERO,Vector2.RIGHT,0,Vector2.ZERO]
+    var command=[Vector2i.ZERO,0,Vector2i.ZERO]
     if raid.phase=="battle" and not (confirm_leave or help or ui_lock):
         command=controls()
     if me!=1:
-        if sync_left<=0 and raid.phase=="battle":
-            move_remote.rpc_id(1,command[0],command[1],bool(command[2]&1),command[3])
-            pending=0
-            sync_left=SEND_INTERVAL
+        if raid.phase=="battle" and (command[0]!=last_dir or command[1] or command[2]!=Vector2i.ZERO):
+            command_remote.rpc_id(1,raid.pack.round,command[0],command[1],command[2])
+            last_dir=command[0]
+        pending=0
+        tapped=Vector2i.ZERO
         return
     if not net and (confirm_leave or help):
         return
@@ -364,10 +387,12 @@ func _physics_process(dt):
     else:
         input_by_id[me]=command
         pending=0
+        tapped=Vector2i.ZERO
         var previous=raid.phase
         raid.step(dt,input_by_id)
         for cmd in input_by_id.values():
-            cmd[2]&=1
+            cmd[1]=0
+            cmd[2]=Vector2i.ZERO
         if previous!=raid.phase:
             dirty=true
             input_by_id.clear()

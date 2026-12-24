@@ -14,7 +14,7 @@ const BLUE=Color("89c7ed")
 const PINK=Color("e4a1b4")
 const RED=Color("ed667b")
 const CLASS=[Color("ffad69"),GREEN,Color("c5a1ec"),PINK]
-const LABELS=["쌍단검 · 근접","연사 · 원거리","폭발 · 원거리","증폭 · 중거리"]
+const LABELS=["참격 · 무력화","화살 · 연타","눈금 · 폭발","노래 · 증폭"]
 var raid=Raid.new()
 var art=Atlas.new()
 var sound=Audio.new()
@@ -25,8 +25,21 @@ var bot_count=3
 var bot_roles=[-1,-1,-1]
 var bot_levels=[1,1,1]
 var bot_setup_open=false
-var chosen=1
-var vote_armed=false
+var chosen=0
+var bag_choice=-1
+var bag_version=-1
+var auto_plan={}
+var rotation_count=0
+const ELEMENT=[Color("f38f6d"),Color("9fc5ff"),Color("86dfbc")]
+const BAG_ORIGIN=Vector2(323,76)
+const SLOT=32
+const DOTS=[
+	[Vector2.ZERO],
+	[Vector2(-1,-1),Vector2(1,1)],
+	[Vector2(-1,-1),Vector2.ZERO,Vector2(1,1)],
+	[Vector2(-1,-1),Vector2(1,-1),Vector2(-1,1),Vector2(1,1)],
+	[Vector2(-1,-1),Vector2(1,-1),Vector2.ZERO,Vector2(-1,1),Vector2(1,1)],
+	[Vector2(-1,-1),Vector2(1,-1),Vector2(-1,0),Vector2(1,0),Vector2(-1,1),Vector2(1,1)]]
 const UI_SCALE=2.0
 const ARENA_SCALE=4.0/3.0
 const ARENA_VIEW=Transform2D(0,Vector2.ONE*ARENA_SCALE,0,Vector2.ZERO)
@@ -211,17 +224,17 @@ func title_screen():
 	text_at(611,29,LABELS[selected],CLASS[selected],12,2)
 	box(411,52,198,1,LINE)
 	var skills=Raid.SKILLS[selected]
-	var names=["좌클릭","우클릭","SPACE","E","패시브","R"]
-	var descriptions=[skills[0],skills[1],"회피",skills[2],skills[3],skills[4]]
-	var yy=61
-	for i in 6:
-		panel(411,yy,49,19,Color("2b2a44"))
-		center(436,yy+1,names[i],GOLD if i==5 else PALE)
-		text_at(469,yy+1,descriptions[i],MILK)
-		yy+=24
-		if i>=3:
-			text_at(412,yy-2,skills[i+2],PALE,11)
-			yy+=16
+	var names=["WASD","E","우클릭"]
+	var captions=["한 칸 이동",skills[0],"정면 카운터"]
+	var notes=["도착한 눈금만큼 마력탄 발사",skills[1],"파란 칸에서 보스 공격 중단"]
+	for i in 3:
+		var yy=64+50*i
+		panel(411,yy,49,19,INK)
+		center(436,yy+1,names[i],GOLD)
+		text_at(469,yy+1,captions[i],MILK)
+		text_at(412,yy+22,notes[i],PALE,11)
+	box(411,217,198,1,LINE)
+	center(510,227,"적중으로 스킬 게이지 충전",GREEN,11)
 	box(411,256,198,1,LINE)
 	button(409,263,202,24,"동료 봇 설정   "+str(bot_count)+"명","bot_setup")
 	button(15,311,177,35,"전투 시작   ENTER","solo",true)
@@ -311,439 +324,146 @@ func bot_setup():
 
 func guide():
 	buttons.clear()
-	box(0,0,640,360,Color("090815a8"))
-	panel(58,22,524,315)
-	center(320,36,"원정 수첩",GOLD,24)
-	var guide_rows=[
-		["전투","WASD 이동 · 마우스 조준 · 좌클릭 유지로 연속 공격"],
-		["생존","SPACE로 회피 · E 특수기 · R 궁극기 · M 소리"],
-		["방향","보스 금색 부채꼴은 정면, 초록색은 후방 피해 +30%"],
-		["카운터","파란 돌진 예고가 보이면 정면에서 보스를 조준하고 우클릭"],
-		["붕괴","기둥 뒤 초록색 영역으로 이동하세요. 붕괴 후 전장이 좁아집니다."],
-		["그로기","무력화가 가득 차면 4.3초간 피해 1.8배 · 기믹 중에는 대기"],
-		["성공 보상","카운터 성공 시 성공자만 궁극기 +8%p · 돌진 취소"],
-		["보상","중복 선택 시 추첨 · 미당첨 및 미투표 시 남은 장비 중 하나 지급"],
-		["협동","Steam 친구 초대 또는 로비 ID로 참가 · 자동 부활 없음 · 전멸 시 재도전"]
-	]
-	for i in guide_rows.size():
-		text_at(80,76+i*23,guide_rows[i][0],GREEN)
-		text_at(155,76+i*23,guide_rows[i][1],MILK)
-	button(243,292,154,30,"닫기   F1","help",true)
+	box(0,0,640,360,Color("100e21c9"))
+	panel(69,17,502,324,INK)
+	center(320,31,"별숲 원정대   /   전투 안내",GOLD,19)
+	var tips=[
+		["WASD","한 번 누르면 한 칸, 누르고 있으면 연속 이동"],
+		["눈금","칸에 도착하면 눈금만큼 유도탄 발사 후 눈금 갱신"],
+		["E","마력탄 적중으로 게이지를 100% 채우고 직업 스킬 사용"],
+		["빨간 칸","테두리의 시간이 다 되기 전에 안전한 칸으로 이동"],
+		["우클릭","파란 칸에서 카운터 성공 시 본인 게이지 +8%"],
+		["구조","쓰러진 동료와 같은 칸 또는 상하좌우에서 2.4초 유지"],
+		["공용 가방","내 차례에 보상 하나를 골라 배치 · R 회전 · 우클릭 취소"],
+		["시너지","다른 색의 장비를 변끼리 붙이면 팀 전체 강화"]]
+	for i in tips.size():
+		var yy=70+i*27
+		text_at(91,yy,tips[i][0],BLUE if i==4 else GOLD)
+		text_at(170,yy,tips[i][1],MILK,11)
+	button(208,297,224,29,"돌아가기   F1","help",true)
 
-func sector(pos,angle,spread,radius,tint):
-	var points=PackedVector2Array([pos])
-	for j in 29:
-		points.append(pos+Vector2.from_angle(angle-spread+2*spread*j/28.0)*radius)
-	draw_colored_polygon(points,Color(tint,.21))
-	draw_arc(pos,radius,angle-spread,angle+spread,36,tint,2)
-
-func strike_warning(h):
-	if h.time>h.lead:
-		return
-	var f=clampf(1-h.time/h.lead,0,1)
-	var at=h.at
-	var c=[Color("ffb373"),Color("ffd2d7"),Color("e5f6ff"),GOLD][raid.stage]
-	match h.kind:
-		"line","dash":
-			var n=h.dir.orthogonal()*h.width
-			var end=at+h.dir*h.size
-			draw_colored_polygon(PackedVector2Array([at-n,at+n,end+n,end-n]),Color(RED,.32))
-			for signum in [-1,1]:
-				draw_line(at+n*signum,end+n*signum,Color("893d42"),3)
-				draw_line(at+n*signum,end+n*signum,c,1)
-			draw_line(at,at.lerp(end,f),Color(c,.56),5)
-			if h.kind=="dash":
-				for k in range(1,6):
-					var tip=at.lerp(end,k/6.0)
-					for j in [-1,1]:
-						draw_line(tip,tip-h.dir*12+n*.38*j,MILK,3)
-		"disc":
-			draw_circle(at,h.size,Color(RED,.27))
-			draw_circle(at,h.size*f,Color(c,.29))
-			draw_arc(at,h.size,0,TAU,48,Color("893d42"),4)
-			draw_arc(at,h.size,0,TAU,48,c,2)
-			spark(at,c,5)
-		"annulus":
-			var middle=(h.size+h.width)*.5
-			draw_arc(at,middle,0,TAU,64,Color(RED,.22+.19*f),h.size-h.width)
-			draw_arc(at,h.width,0,TAU,56,c,2)
-			draw_arc(at,h.size,0,TAU,72,c,2)
-		"arc":
-			sector(at,h.dir.angle(),h.width,h.size,RED)
-			sector(at,h.dir.angle(),h.width,maxf(1,h.size*f),c)
-			for j in [-1,1]:
-				draw_line(at,at+h.dir.rotated(j*h.width)*h.size,c,2)
-		"shot":
-			for j in h.count:
-				var d=Raid.Attacks.ray(h,j)
-				draw_dashed_line(at+d*9,at+d*142,Color(c,.8),2,6)
-				draw_circle(at+d*(18+f*72),4,c)
-
-func effect_opacity(owner: int) -> float:
-	return 1.0 if owner==0 or owner==me else ALLY_OPACITY
-
-func warnings():
+func board():
 	var b=raid.boss
-	var area=raid.field()
-	var shade=Color("130e2088") if b.edge>0 else Color("130e2033")
-	box(0,132,960,area.position.y-132,shade)
-	box(0,area.end.y,960,466-area.end.y,shade)
-	box(0,area.position.y,area.position.x,area.size.y,shade)
-	box(area.end.x,area.position.y,960-area.end.x,area.size.y,shade)
-	draw_rect(area,Color("f39660") if b.edge>0 else Color(GOLD,.38),false,1.5)
-	for h in b.strikes:
-		strike_warning(h)
-	for z in raid.zones:
-		var opacity=effect_opacity(z[5])
-		if opacity<=0:
-			continue
-		var tint=RED if z[5]==0 else BLUE
-		var r=z[1]
-		if z[5]!=0:
-			var fall=clampf(z[2]/z[3],0.,1.)
-			sprite(art.spells[10],z[0]+Vector2(64,-96)*fall,1.5,false,Color(Color.WHITE,opacity))
-		if z[4]>0:
-			box(0,66,960,400,Color(RED,.19))
-			draw_circle(z[0],z[4],Color(GREEN,.27))
-			draw_arc(z[0],z[4],0,TAU,70,GREEN,2)
-		else:
-			draw_circle(z[0],r,Color(tint,.18*opacity))
-			draw_circle(z[0],r*(1-z[2]/z[3]),Color(tint,.23*opacity))
-			draw_arc(z[0],r,0,TAU,54,Color(tint,opacity),2)
-	if b.mode=="blue" or b.mode=="rush":
-		var normal=b.dir.orthogonal()*31
-		draw_colored_polygon(PackedVector2Array([b.pos+normal,b.target+normal,b.target-normal,b.pos-normal]),Color("4481cb78"))
-		for side in [-1,1]:
-			draw_line(b.pos+normal*side,b.target+normal*side,BLUE,2)
-		for i in 3:
-			var pt=b.pos.lerp(b.target,.25+i*.25)
-			draw_line(pt,pt-b.dir*8+normal*.4,BLUE,2)
-			draw_line(pt,pt-b.dir*8-normal*.4,BLUE,2)
-	elif b.mode in ["cleave","return"]:
-		sector(b.pos,b.dir.angle(),1.38,191,RED)
-		sector(b.pos,b.dir.angle(),1.38,191*(1-b.time/b.length),RED)
-	var progress=clampf(1-b.time/b.length,0,1)
-	if b.mode=="weave":
-		var vertical=b.beat%2==0
-		for i in range(0,8):
-			var axis=i*140+b.angle*70
-			if vertical:
-				box(axis-35,66,70,400,Color(PINK,.32))
-				box(axis-35*progress,66,70*progress,400,Color(RED,.45))
-				for j in [-35,35]:
-					box(axis+j,66,2,400,PINK)
-			else:
-				box(0,axis-35,960,70,Color(PINK,.32))
-				box(0,axis-35*progress,960,70*progress,Color(RED,.45))
-				for j in [-35,35]:
-					box(0,axis+j,960,2,PINK)
-	elif b.mode=="pollen":
-		for i in 16:
-			var d=Vector2.from_angle(b.angle+i*TAU/16)
-			draw_dashed_line(b.pos+d*48,b.pos+d*155,Color(PINK,.87),2,7)
-	elif b.mode=="frost":
-		var y=b.target.y
-		box(0,66,960,y-49-66,Color(RED,.43))
-		box(0,y+49,960,466-y-49,Color(RED,.43))
-		box(0,y-49,960,98,Color(BLUE,.28))
-		for j in [-49,49]:
-			box(0,y+j,960,3,BLUE)
-			for i in 30:
-				spark(Vector2(i*34,y+j),MILK,3)
-	elif b.mode=="hands":
-		for i in 4:
-			var a=b.angle+i*PI/2
-			sector(b.pos,a,.34,1040,RED)
-			draw_line(b.pos,b.pos+Vector2.from_angle(a)*1050,Color(GOLD,.7),3)
-		draw_circle(b.pos,22,RED)
-	if b.mode=="core":
-		core_warning(area,progress)
-
-func core_pad(at: Vector2, radius: float, color: Color, label: String, progress: float):
-	draw_circle(at,radius,Color(color,.17))
-	draw_arc(at,radius,0,TAU,56,color,2)
-	draw_arc(at,radius+5,-PI/2,-PI/2+TAU*maxf(.001,progress),48,Color(GOLD,.85),2)
-	sprite(art.props[1],at-Vector2(0,radius),.75,false,Color(Color.WHITE,color.a))
-	center(at.x,at.y-13,label,color,18)
-
-func core_warning(area: Rect2, progress: float):
-	var wave=raid.core_wave()
-	var color=[GREEN,PINK,BLUE,GOLD][raid.stage]
 	var mine=raid.party[me]
-	draw_rect(area,Color(RED,.15+.10*progress))
-	match wave.kind:
-		"shelter":
-			for rock in wave.pillars:
-				var d=wave.source.direction_to(rock)
-				var distance=wave.source.distance_to(rock)
-				var half_angle=asin(Raid.Mechanics.PILLAR_RADIUS/distance)
-				var start=distance+20
-				var end=920
-				var shade=PackedVector2Array([wave.source+d.rotated(-half_angle)*start,wave.source+d.rotated(-half_angle)*end,
-					wave.source+d.rotated(half_angle)*end,wave.source+d.rotated(half_angle)*start])
-				var bounds=PackedVector2Array([area.position,Vector2(area.end.x,area.position.y),area.end,Vector2(area.position.x,area.end.y)])
-				for clipped in Geometry2D.intersect_polygons(shade,bounds):
-					draw_colored_polygon(clipped,Color(color,.29))
-					clipped.append(clipped[0])
-					draw_polyline(clipped,color,2)
-				draw_circle(rock,Raid.Mechanics.PILLAR_RADIUS,INK)
-				sprite(art.props[0],rock-Vector2(0,12),1.5)
-			draw_circle(wave.source,11,INK)
-			sprite(art.spells[0],wave.source,.75)
-			draw_arc(wave.source,14+72*progress,0,TAU,48,Color(GOLD,.80),3)
-		"stack":
-			var alive=raid.party.values().filter(func(actor):return actor.hp>0)
-			var gathered=alive.filter(func(actor):return raid.core_safe(actor)).size()
-			core_pad(wave.at,wave.radius,color,"%d/%d"%[gathered,ceili(alive.size()*.6)],progress)
-			for i in 6:
-				spark(wave.at+Vector2.from_angle(i*TAU/6+anim*.8)*(wave.radius*.7),GOLD,2)
-		"spread":
-			for actor in raid.party.values():
-				if actor.hp<=0:
-					continue
-				var col=color.lightened(.35) if actor.slot==mine.slot else Color(color,.46)
-				core_pad(wave.pads[actor.slot],wave.radius,col,"P"+str(actor.slot+1),progress)
-		"lane":
-			var safe_rect=Rect2(area.position.x,wave.axis-wave.width,area.size.x,wave.width*2) if wave.horizontal else Rect2(wave.axis-wave.width,area.position.y,wave.width*2,area.size.y)
-			draw_rect(safe_rect.intersection(area),Color(BLUE,.24))
-			draw_rect(safe_rect.intersection(area),BLUE,false,2)
-			for i in 18:
-				var along=i/17.0
-				var pt=Vector2(lerpf(area.position.x,area.end.x,along),wave.axis) if wave.horizontal else Vector2(wave.axis,lerpf(area.position.y,area.end.y,along))
-				if i in [0,17]:
-					sprite(art.props[2],pt,.75)
-				else:
-					spark(pt,Color(MILK,.44+.28*sin(i-anim*5)),3)
-		"ice_cross":
-			var safe_rect=wave.rect
-			draw_rect(Rect2(area.position.x,safe_rect.position.y,area.size.x,safe_rect.size.y),Color(BLUE,.12))
-			draw_rect(Rect2(safe_rect.position.x,area.position.y,safe_rect.size.x,area.size.y),Color(BLUE,.12))
-			draw_rect(safe_rect,Color(BLUE,.30))
-			draw_rect(safe_rect,BLUE,false,3)
-			spark(safe_rect.get_center(),MILK,8)
-		"clock":
-			var center_at=Raid.CENTER
-			var lo=wave.angle-wave.width
-			var hi=wave.angle+wave.width
-			var outer=Raid.Mechanics.CLOCK_OUTER
-			var inner=Raid.Mechanics.CLOCK_INNER
-			var points=PackedVector2Array()
-			for j in 25:
-				points.append(center_at+Vector2.from_angle(lerpf(lo,hi,j/24.0))*outer)
-			for j in range(24,-1,-1):
-				points.append(center_at+Vector2.from_angle(lerpf(lo,hi,j/24.0))*inner)
-			draw_colored_polygon(points,Color(GOLD,.28))
-			draw_arc(center_at,inner,0,TAU,72,Color(GOLD,.46),1)
-			draw_arc(center_at,outer,0,TAU,72,Color(GOLD,.5),1)
-			draw_arc(center_at,outer,lo,hi,36,GOLD,3)
-			draw_arc(center_at,inner,lo,hi,36,GOLD,3)
-			sprite(art.props[3],center_at+Vector2.from_angle(wave.angle)*(outer+19),.75)
-			var hand=Vector2.from_angle(lerpf(lo,hi,progress))
-			draw_line(center_at,center_at+hand*outer,Color(GOLD,.7),2)
-			for echo in wave.echoes:
-				draw_circle(echo,Raid.Mechanics.ECHO_RADIUS,Color(RED,.3))
-				draw_arc(echo,Raid.Mechanics.ECHO_RADIUS,0,TAU,48,RED,2)
-				spark(echo,RED,6)
+	var edge=[Color("b17a52"),Color("9d83ac"),Color("6b98a3"),Color("a48b61")][raid.stage]
+	var base=[Color("392735"),Color("29263e"),Color("192e42"),Color("292639")][raid.stage]
+	box(32,56,578,256,Color("0e0a16bb"))
+	box(31,54,578,256,edge.darkened(.23))
+	box(32,55,576,254,Color("151221"))
+	draw_texture_rect_region(art.grounds[raid.stage],Rect2(243,108,154,148),Rect2(243,108,154,148))
+	box(243,108,154,148,Color(base.darkened(.26),.55))
+	draw_arc(Vector2(320,182),63,0,TAU,48,Color(edge,.48),1)
+	draw_arc(Vector2(320,182),58,0,TAU,48,Color(edge,.28),1)
+	for i in 12:
+		spark(Vector2(320,182)+Vector2.from_angle(i*PI/6)*63,edge,2)
+	for cell in raid.zones:
+		var at=Raid.point(cell)/1.5
+		var x=at.x-25
+		var y=at.y-24
+		var risk=cell in b.hazard
+		var tint=BLUE if b.mode=="counter" else RED
+		var safe=b.mode=="core" and not risk
+		var light=b.slam>0 and cell in b.impact
+		var face=base.lightened(.075 if (cell.x+cell.y)%2==1 else .04)
+		if risk:
+			face=Color("234369") if b.mode=="counter" else Color("732d40")
+		elif safe:
+			face=Color("225047")
+		if light:
+			face=face.lerp(Color("ff9476"),b.slam*2.6)
+		var border=tint if risk else (GREEN if safe else face.lightened(.18))
+		box(x,y,50,48,border)
+		box(x+1,y+1,48,46,face)
+		box(x+1,y+45,48,2,face.darkened(.28))
+		if risk:
+			var progress=1.-b.time/b.length
+			box(x+1,y+45,48*progress,2,tint.lightened(.2))
+			box(x+1,y+1,48,44,Color(tint,.05+progress*.19))
+			for corner in [Vector2(4,4),Vector2(45,4),Vector2(4,41),Vector2(45,41)]:
+				box(x+corner.x-1,y+corner.y-1,3,3,tint)
+		var count=raid.zones[cell]
+		var dots=(MILK if risk else (GOLD if count>=5 else Color("c3b5b8")))
+		if safe:
+			dots=GREEN.lightened(.28)
+		for offset in DOTS[count-1]:
+			var pt=at+offset*9
+			box(pt.x-2,pt.y-1,5,5,Color("151224a0"))
+			box(pt.x-2,pt.y-1,5,3,dots)
+			box(pt.x-1,pt.y-2,3,5,dots)
+		for actor in raid.party.values():
+			if actor.cell==cell:
+				box(x+39,y+3,10,13,INK)
+				center(x+44,y+1,count,dots,10)
+				break
+		if cell==mine.cell and mine.hp>0:
+			draw_rect(Rect2(x+1,y+1,48,46),GOLD,false,2)
+		elif mine.moving and cell==mine.dest:
+			draw_rect(Rect2(x+3,y+3,44,42),Color(GOLD,.82),false,1)
 
 func boss_art():
 	var b=raid.boss
-	var pos=b.pos
-	var angle=b.dir.angle()
-	var tint=Color("4cbdff") if b.mode=="blue" else GOLD
-	draw_arc(pos,60,0,TAU,80,Color("58364488"),4)
-	sector(pos,angle,1.01,60,tint)
-	draw_arc(pos,60,angle+PI-1.01,angle+PI+1.01,35,GREEN,3)
-	var tip=pos+b.dir*73
-	var side=b.dir.orthogonal()*6
-	draw_set_transform(render_point(pos),0,Vector2(1,.37)*factor)
-	draw_circle(Vector2.ZERO,34,Color("12152794"))
-	layer(factor)
-	var scale_factor=BOSS_SCALES[raid.stage]
-	var color=Color.WHITE.lerp(Color(1.45,1.16,1.2),effect_opacity(b.flash_owner)) if b.flash>.04 else Color.WHITE
-	var wind=clampf(1-b.time/maxf(.01,b.length),0,1)
-	var stunned=b.mode in ["groggy","break"]
-	var frame=0
-	var offset=Vector2(0,-13+round(sin(anim*4)*2))
-	if stunned:
-		frame=3
-		offset.y+=14*slump
-		color=color.lerp(Color(.76,.78,.96),slump)
-	elif b.mode=="rest":
-		frame=2 if b.seq>0 and wind<.18 else 0
-	elif b.mode=="rush":
-		frame=2
-	elif b.mode=="blue":
-		frame=1
-		color=Color(.64,1.15,1.65)
-		draw_circle(pos,48,Color(BLUE,.24))
-	else:
-		frame=0 if wind<.12 else (1 if wind<.89 else 2)
-	if b.mode=="leap":
-		offset.y-=sin(wind*PI)*70
-	var backstep=0 if stunned or b.mode=="rest" else [-1,-6,6,0][frame]
-	offset+=b.dir*backstep
-	if raid.stage==1:
-		offset.y+=round(sin(anim*5)*5)
-	if raid.stage==3:
-		for i in 12:
-			spark(pos+offset+Vector2.from_angle(i*TAU/12)*76,GOLD,3 if int(anim*4)%12==i else 1)
-	var jolt=Vector2(sin(anim*335),cos(anim*277))*shake
-	var where=boss_display_point(pos+offset+jolt,raid.stage,scale_factor)
-	sprite(art.monsters[4*raid.stage+frame],where,scale_factor,b.dir.x<0,color)
-	if stunned:
-		for k in 3:
-			spark(where+Vector2(cos(anim*4+k*2.1)*22,-55+sin(anim*4+k*2.1)*6),GOLD,4)
-	if b.mode=="blue":
-		sprite(art.props[8],where+Vector2(0,-48),.75)
-	draw_arc(b.pos,60,angle-1.01,angle+1.01,35,Color(tint,.74),2)
-	draw_arc(b.pos,60,angle+PI-1.01,angle+PI+1.01,35,Color(GREEN,.74),2)
-	draw_colored_polygon(PackedVector2Array([tip,tip-b.dir*11+side,tip-b.dir*11-side]),tint)
+	var frame=3 if b.mode=="groggy" else (2 if b.slam>0 else int(not b.hazard.is_empty()))
+	var lift=round(3*sin(anim*3)+slump*16)
+	var brightness=1.+b.flash*2.
+	sprite(art.monsters[raid.stage*4+frame],b.pos+Vector2(0,lift),1.5,false,Color(brightness,brightness,brightness))
+	if b.mode=="counter":
+		sprite(art.props[8],b.pos+Vector2(Raid.Grid.DIR[b.side])*80,.75)
 
 func combatants():
 	for id in raid.party:
 		var p=raid.party[id]
-		var at=p.pos
-		var c=CLASS[p.role]
+		var color=GOLD if id==me else CLASS[p.role]
+		var at=p.pos+Vector2(0,5)
+		var stacked=[]
+		for other in raid.party.values():
+			if other.pos.distance_to(p.pos)<34:
+				stacked.append(other.peer)
+		if stacked.size()>1:
+			at.x+=((stacked.find(id)-(stacked.size()-1)*.5)*34)
+			at.y+=(-5 if stacked.find(id)%2==0 else 6)
 		if p.hp<=0:
-			draw_circle(at,Raid.RESCUE_RANGE,Color("21454266"))
-			draw_arc(at,Raid.RESCUE_RANGE,0,TAU,48,GREEN,2)
-			var ghost=pilots.get(id,preview)
-			ghost.draw_pose(self,p.role,Vector2(at.x,maxf(at.y-19,143)),PLAYER_SCALE,p.aim,ghost.phase)
-			sprite(art.props[15],at-Vector2(0,48+sin(anim*4)*3),.75)
-			center(at.x,at.y+12,"P"+str(p.slot+1),GREEN,10)
-			bar(at.x-24,at.y+30,48,5,p.down/Raid.RESCUE_TIME,GREEN)
-			continue
-		draw_set_transform(render_point(at+Vector2(0,7)),0,Vector2(1,.4)*factor)
-		draw_circle(Vector2.ZERO,15,Color("10162f82"))
-		layer(factor)
-		if id==me:
-			draw_arc(at,16,0,TAU,28,GREEN,1)
-			draw_line(at+p.aim*17,at+p.aim*22,MILK,2)
-		var pilot=pilots.get(id,preview)
-		var wave=pilot.phase
-		var draw_y=maxf(at.y-19,143)
-		var hover=Vector2(at.x,draw_y)
-		draw_set_transform(render_point(at+Vector2(0,4)),0,Vector2(1,.31)*factor)
-		draw_arc(Vector2.ZERO,15+2*sin(wave),0,TAU,24,Color(c,.75),2)
-		layer(factor)
-		for j in 4:
-			var t=fposmod(anim*.88+j*.25,1.)
-			spark(at+Vector2(16*cos(wave+j*4),4-t*23),Color(c,.65*(1-t)),1.5)
-		pilot.draw_pose(self,p.role,hover,PLAYER_SCALE,pilot.pose_aim(p),wave,Color.WHITE,true)
-		bar(at.x-15,at.y+15,30,4,float(p.hp)/p.max,c)
-		if raid.party.size()>1:
-			var upper_limit=218 if raid.party.values().any(func(member):return member.cutin>0) else 139
-			var yy=draw_y-61 if draw_y>upper_limit else at.y+21
-			rounded(at.x-11,yy,22,15,Color("0a0815c7"))
-			center(at.x,yy+1,"P"+str(p.slot+1),MILK if id==me else c,10)
-	for shot in raid.bullets:
-		var enemy=shot[2]==0
-		var opacity=effect_opacity(shot[2])
-		if opacity<=0:
-			continue
-		var pos=shot[0]+(Vector2.ZERO if enemy else Raid.PROJECTILE_LIFT)
-		var c=[RED,PINK,BLUE,GOLD][raid.stage] if enemy else {"arrow":GREEN,"magic":Color("9e74b5"),"star":GOLD,"seed":PINK}.get(shot[4],BLUE)
-		var d=shot[1].normalized()
-		var distance=shot[0].distance_to(shot[6])
-		var rotation=0.0
-		var tile=raid.stage
-		if enemy:
-			draw_circle(pos,11,Color(INK,.84))
-			draw_arc(pos,11,0,TAU,20,RED,1.5)
+			sprite(art.props[15],at,.75)
+			bar(at.x-21,at.y+17,42,6,p.down/Raid.RESCUE_TIME,GREEN)
 		else:
-			tile={"arrow":4,"magic":5,"star":7,"seed":6}.get(shot[4],5)
-			rotation=d.angle()+[0.,0.,PI*.75,PI*.8][tile-4]
-			draw_line(pos,pos-d*minf(distance,16),Color(c,.48*opacity),2)
-		sprite(art.spells[tile],pos,.75 if enemy else .57,false,Color(Color.WHITE,opacity),rotation)
-
-func finisher(role,origin,target,t,opacity):
-	var tint=Color(Color.WHITE,opacity*clampf(2.5-3*t,0,1))
-	if tint.a<=0:
-		return
-	match role:
-		0:
-			for i in 4:
-				var part=(t-i*.115)*3.8
-				if part>=0 and part<1:
-					var a=PI*.5*i+.65
-					sprite(art.burst(0,part),target+Vector2.from_angle(a)*51,1.65,false,tint,a)
-		1:
-			# Real star projectiles are rendered separately at their hit locations.
-			for i in [-1,1]:
-				sprite(art.burst(3,t*1.45),origin+Vector2(i*44,-24-32*t),1.5,i<0,tint)
-		2:
-			for i in 6:
-				var d=Vector2.from_angle(i*TAU/6)
-				sprite(art.burst(2,t*1.4),target+d*(42+76*t),.93,false,Color("d99cff",tint.a*.84))
-		3:
-			for i in 5:
-				var d=Vector2.from_angle(i*TAU/5-.7)
-				sprite(art.spells[11],origin+d*(38+70*t)-Vector2(0,t*41),.75,false,tint)
+			draw_circle(at+Vector2(0,14),19,Color("120c258a"))
+			draw_arc(at+Vector2(0,14),19,0,TAU,20,color,1.5)
+			if pilots.has(id):
+				var pilot=pilots[id]
+				pilot.draw_pose(self,p.role,at,.75,p.aim,pilot.phase)
+			else:
+				sprite(art.heroes[p.role*4],at-Vector2(0,10),.75)
+		box(at.x-14,at.y-43,28,14,INK)
+		center(at.x,at.y-45,"P"+str(p.slot+1),color,12)
+		if p.hp>0:
+			bar(at.x-19,at.y+26,38,5,float(p.hp)/p.max,color)
 
 func particles():
+	for shot in raid.bullets:
+		if shot[3]<0:
+			continue
+		var u=shot[3]/shot[4]
+		var norm=shot[0].direction_to(raid.boss.pos)
+		var offset=norm.orthogonal()*shot[5]
+		var at=shot[0].lerp(raid.boss.pos,u)+offset*sin(u*PI)
+		var c=CLASS[shot[7]]
+		var a=1. if shot[1]==me else ALLY_OPACITY
+		var size=6 if shot[6] else 3.6
+		var prev=maxf(0.,u-.12)
+		var past=shot[0].lerp(raid.boss.pos,prev)+offset*sin(prev*PI)
+		draw_line(past,at,Color(c,a*.58),size)
+		if shot[6]:
+			sprite(art.spells[4+shot[7]],at,.45,false,Color(1.,1.,1.,a),norm.angle())
+		draw_circle(at,size+2,Color(c,a*.26))
+		draw_circle(at,size,Color(c,a))
+		draw_circle(at,size*.57,Color(MILK,a))
 	for e in raid.effects:
-		if e[1]=="counter_success" or (e[1]=="core_ok" and e[8]!=me):
+		if e[1]!="hit":
 			continue
-		var pos=e[0]
-		var t=1-e[4]/e[5]
-		var opacity=effect_opacity(e[8])
-		if opacity<=0:
-			continue
-		var c=Color(e[2],clampf(2-2*t,0,1)*opacity)
-		if e[1]=="text" and raid.party.has(e[8]) and e[3]==Raid.SKILLS[raid.party[e[8]].role][4]:
-			finisher(raid.party[e[8]].role,pos,raid.boss.pos,t,opacity)
-		if e[1]=="laser":
-			draw_line(pos,e[6],Color(c,.23*(1-t)*opacity),19*(1-t))
-			draw_line(pos,e[6],c,8*(1-t))
-			draw_line(pos,e[6],Color(MILK,c.a),2)
-		if e[1]=="cut":
-			var a=e[6].angle()
-			draw_arc(pos,e[6].length()*(.82+.18*t),a-e[7],a+e[7],40,c,8*(1-t))
-		if e[1]=="slash":
-			var d=e[6].normalized()
-			sprite(art.burst(0,t),pos+d*(17+t*16),1.5,false,Color(Color.WHITE,opacity),d.angle())
-		if e[1]=="sweep":
-			draw_arc(pos,165+t*26,e[6].angle()-1.38,e[6].angle()+1.38,48,c,10*(1-t))
-		if e[1]=="bolt":
-			sprite(art.burst(2,t),e[6],1.5,false,Color(Color.WHITE,opacity))
-			draw_line(pos,e[6],c,6*(1-t))
-			draw_line(pos,e[6],Color(MILK,c.a),2)
-		if e[1]=="burst":
-			if e[8]!=0:
-				sprite(art.burst(2,t),pos,2.25,false,Color("deb0ff",opacity))
-				continue
-			sprite(art.burst([1,3,2,1][raid.stage],t),pos,2.25,false,Color(Color.WHITE,opacity))
-			var theme=[Color("efa66a"),PINK,BLUE,GOLD][raid.stage]
-			for i in 12:
-				var d=Vector2.from_angle(i*TAU/12+.35*t)
-				var at=pos+d*(12+42*t)
-				match raid.stage:
-					0: box(at.x,at.y-24*sin(PI*t),5,5,Color(theme,(1-t)*opacity))
-					1: spark(at,Color(theme,1-t),5*(1-t))
-					2: draw_line(at,at+d*17,Color(theme,1-t),3)
-					3: draw_line(at,at+d.orthogonal()*9,Color(theme,1-t),2)
-		if e[1]=="ring":
-			# Keep the center of multi-ring skills clear of repeated flashes.
-			if e[8]!=0 and e[6].x in [70.,105.,140.,215.]:
-				draw_arc(pos,maxf(1,e[6].x*t),0,TAU,60,Color(c,c.a*.58),2*(1-t))
-				continue
-			if e[6].x<130:
-				var family=3 if e[2]==Raid.MINT else (2 if e[2]==Raid.BLUE else 1)
-				if e[6].x==102 and raid.party.has(e[8]):
-					for i in 3:
-						var spin=TAU*(i/3.0+t)
-						sprite(art.burst(0,t),pos+Vector2.from_angle(spin)*69,1.5,false,Color(Color.WHITE,opacity),spin)
-				sprite(art.burst(family,t),pos,1.5,false,Color(Color.WHITE,.47*opacity))
-			draw_arc(pos,maxf(1,e[6].x*t),0,TAU,60,c,4*(1-t))
-		if e[1]=="hit":
-			if t<.5:
-				sprite(art.burst(1,t*2),pos,.75,false,Color(c,opacity))
-		if e[3]!="":
-			if e[1]=="text":
-				var label_y=pos.y-95-12*t if pos.y>233 else pos.y+29-12*t
-				center(pos.x,label_y,e[3],c,15)
-			else:
-				center(pos.x,pos.y-22-24*t,e[3],c,12)
+		var t=1.-e[4]/e[5]
+		var alpha=1. if e[8]==me else ALLY_OPACITY
+		sprite(art.burst(1,t),e[0],1.5 if e[7] else .5,false,Color(1,1,1,alpha))
+		if e[7] and e[8]==me:
+			center(e[0].x,e[0].y-32-t*34,e[3],GOLD,17)
 
 func counter_banner():
 	for effect in raid.effects:
@@ -752,7 +472,7 @@ func counter_banner():
 		var elapsed=effect[5]-effect[4]
 		var opacity=clampf(effect[4]*4.0,0,1)
 		var rise=round(8.0*(1.0-exp(-elapsed*16.0)))
-		var position=Vector2(320,(86 if raid.boss.mode=="core" else 66)-rise)
+		var position=Vector2(320,143-rise)
 		var tint=BLUE.lerp(MILK,clampf(1.0-elapsed*4.0,0,1))
 		box(position.x-88,position.y+15,22,1,Color(BLUE,opacity))
 		box(position.x+66,position.y+15,22,1,Color(BLUE,opacity))
@@ -760,24 +480,6 @@ func counter_banner():
 			center(position.x+offset.x,position.y+offset.y,"카운터 성공",Color(INK,opacity),20)
 		center(position.x,position.y,"카운터 성공",Color(tint,opacity),20)
 		center(position.x,position.y+25,effect[3],Color(MILK,opacity),12)
-
-func skill_icon(at,p,i):
-	var c=[CLASS[p.role],BLUE,GREEN,CLASS[p.role],GOLD][i]
-	var x=at.x
-	var y=at.y
-	var remaining=p.cd[i] if i<4 else 100-p.energy
-	var ready=remaining<=0 and p.hp>0
-	var bg=INK.lerp(c,.25 if ready else .08)
-	panel(x-11,y-11,23,23,bg,c if ready else LINE)
-	var icon=[art.icons[12+p.role],art.props[8],art.props[9],art.spells[8+p.role],art.spells[12+p.role]][i]
-	sprite(icon,at,.39 if i in [1,2] else .5)
-	if not ready:
-		box(x-10,y-10,21,21,Color("261d2fdb"))
-		if p.hp>0:
-			var label=str(int(p.energy))+"%" if i==4 else (str(ceili(remaining)) if remaining>=1 else "%.1f"%maxf(.1,remaining))
-			center(x,y-8,label,MILK,11)
-	if i==4:
-		bar(x-10,y+7,21,4,p.energy/100.,c)
 
 func cutins():
 	var index=0
@@ -789,124 +491,168 @@ func cutins():
 			continue
 		var elapsed=1.35-actor.cutin
 		var visibility=clampf(minf(elapsed*9.0,(actor.cutin-.45)*6.0),0,1)
-		var position=Vector2(8+index*45-9*(1-visibility),49)
+		var position=Vector2(4+index*37-9*(1-visibility),6)
 		var region=Vector2(actor.role%2,int(actor.role/2))*cell
 		var face=region+cell*Vector2(.55,.48)
 		var crop=cell.y*.89
 		var points=PackedVector2Array()
 		var uv=PackedVector2Array()
 		for corner in octagon:
-			points.append(position+corner*41)
+			points.append(position+corner*36)
 			uv.append((face+(corner-Vector2(.5,.5))*crop)/PORTRAITS.get_size())
 		draw_polygon(points,PackedColorArray([Color.WHITE]),uv,PORTRAITS)
 		index+=1
 
-func party_hud():
-	var player=raid.party[me]
-	var tint=CLASS[player.role]
-	var background=Color("211b29f5")
-	panel(10,302,143,50,background,LINE)
-	var actions=[0,1,3,4]
-	for slot in actions.size():
-		skill_icon(Vector2(51+26*slot,316),player,actions[slot])
-
-	var cell=PORTRAITS.get_size()/2
-	var crop_size=cell.y*.57
-	var face=Vector2(player.role%2,int(player.role/2))*cell+cell*Vector2(.68,.46)
-	var portrait=Rect2(face-Vector2.ONE*crop_size*.5,Vector2.ONE*crop_size)
-	panel(15,327,19,19,INK,tint.darkened(.25))
-	draw_texture_rect_region(PORTRAITS,Rect2(17,329,15,15),portrait)
-
-	if player.hp>0:
-		bar(39,331,107,10,float(player.hp)/player.max,tint.darkened(.27))
-		center(92,330,"%d/%d"%[player.hp,player.max],MILK,9)
-		var dodge_ready=1.0-player.cd[2]/Raid.DODGE_COOLDOWN
-		bar(39,343,107,4,dodge_ready,GREEN)
-	else:
-		bar(39,331,107,10,player.down/Raid.RESCUE_TIME,GREEN)
-		center(92,330,"구조 대기",MILK,9)
-
-	var ally_count=raid.party.size()-1
-	if ally_count==0:
-		return
-	var height=ally_count*10+8
-	var top=352-height
-	panel(536,top,94,height,background,LINE)
+func hud():
+	var b=raid.boss
+	var p=raid.party[me]
+	panel(158,4,324,31,Color("1a1525"),LINE)
+	text_at(168,6,"%02d:%02d"%[int(b.elapsed/60),int(b.elapsed)%60],PALE,10)
+	center(320,5,Raid.NAMES[raid.stage],MILK,12)
+	text_at(470,6,"%d%%"%ceili(100.*b.hp/b.max),GOLD,10,2)
+	bar(168,21,304,7,float(b.hp)/b.max,RED)
+	bar(168,28,304,4,b.stun/100.,CLASS[2])
+	if b.hint!="":
+		box(184,36,272,17,Color("1c1525ea"))
+		center(320,36,b.hint,BLUE if b.mode=="counter" else GOLD,11)
+	if b.song>0:
+		text_at(620,14,"합창   %.1f초"%b.song,GREEN,11,2)
+	panel(30,315,407,41,Color("211a29"))
+	sprite(art.heroes[p.role*4],Vector2(53,333),.5)
+	text_at(77,319,"P%d"%(p.slot+1),GOLD)
+	text_at(181,319,"%d / %d"%[p.hp,p.max],MILK,11,2)
+	bar(76,338,106,9,float(p.hp)/p.max,RED)
+	sprite(art.spells[12+p.role],Vector2(204,335),.75)
+	text_at(222,319,Raid.SKILLS[p.role][0],GREEN if p.energy>=100 else MILK,11)
+	text_at(325,319,"%d%%"%int(p.energy),GOLD,11,2)
+	bar(222,338,103,9,p.energy/100.,GOLD)
+	sprite(art.props[8],Vector2(349,335),.75)
+	text_at(369,319,"카운터" if p.cd[1]<=0 else "%.1f초"%p.cd[1],BLUE,11)
+	bar(368,338,57,9,1.-p.cd[1]/5.,BLUE)
 	var row=0
 	for id in raid.party:
 		if id==me:
 			continue
-		var ally=raid.party[id]
-		var y=top+3+row*10
-		var color=CLASS[ally.role] if ally.hp>0 else GREEN
-		text_at(542,y,"P"+str(ally.slot+1),color,9)
-		var progress=float(ally.hp)/ally.max if ally.hp>0 else ally.down/Raid.RESCUE_TIME
-		bar(561,y+4,62 if ally.hp>0 else 39,5,progress,color)
-		if ally.hp<=0:
-			text_at(624,y,"구조",GREEN,8,2)
+		var q=raid.party[id]
+		var y=316+row*13
+		var c=CLASS[q.role]
+		box(472,y,137,13,Color("191326e5"))
+		text_at(480,y-2,"P%d"%(q.slot+1),c,10)
+		bar(505,y+3,97,7,float(q.hp)/q.max,c)
 		row+=1
+	if p.hp<=0:
+		center(320,279,"구조 대기 중   %.1f초"%(Raid.RESCUE_TIME-p.down),MILK,13)
 
-func hud():
-	var boss=raid.boss
-	var ratio=boss.hp/boss.max
-	var elapsed="%02d:%02d"%[int(boss.elapsed/60),int(boss.elapsed)%60]
-	panel(163,7,314,36,Color("261e2bf3"),GOLD.darkened(.2))
-	text_at(174,9,elapsed,PALE,10)
-	center(320,8,Raid.NAMES[raid.stage],MILK,11)
-	text_at(466,9,"%.0f%%"%(ratio*100),MILK,10,2)
-	sprite(art.spells[raid.stage],Vector2(151,25),.5)
-	bar(174,24,292,8,ratio,RED)
-	bar(174,35,292,4,boss.stun/100.,Color("bda8ed"))
+func bag_cell(at):
+	return Vector2i(((at-BAG_ORIGIN)/SLOT).floor())
 
-	if boss.mode=="core":
-		var hint_y=47
-		panel(204,hint_y,232,35,Color("241d2af5"),GOLD)
-		center(320,hint_y+1,"%s  %d/%d"%[Raid.Mechanics.CORE_NAMES[raid.stage],boss.beat+1,boss.core.size()],GOLD,11)
-		center(320,hint_y+15,raid.core_wave().hint,MILK,10)
-		bar(216,hint_y+30,208,3,boss.time/boss.length,GOLD)
-	party_hud()
+func chosen_item():
+	if bag_choice<3:
+		return raid.party[me].choices[bag_choice]
+	return raid.pack.bag[bag_choice-3].item
+
+func preview_valid(cell):
+	var item=chosen_item()
+	var candidate=Raid.Bag.footprint(item,rotation_count,cell)
+	var bag=raid.pack.bag
+	return Raid.Bag.links(bag,Raid.Bag.pieces(bag,bag_choice-3),item,candidate)!=null
+
+func draw_piece(cells,item,alpha=1.,bad=false):
+	var c=RED if bad else ELEMENT[item%3]
+	for cell in cells:
+		if not Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell):
+			continue
+		var at=BAG_ORIGIN+Vector2(cell)*SLOT
+		box(at.x+1,at.y+1,30,30,Color(c,alpha))
+		box(at.x+2,at.y+2,28,28,Color(c.darkened(.62),alpha))
+		for d in Raid.Grid.DIR:
+			if cell+d in cells:
+				var seam=at+Vector2(16,16)+Vector2(d)*15
+				box(seam.x-5,seam.y-5,10,10,Color(c.darkened(.62),alpha))
+		if cell==cells.front():
+			sprite(art.icons[item],at+Vector2(16,16),1.,false,Color(1,1,1,alpha))
+		else:
+			spark(at+Vector2(15,15),Color(c,alpha),3)
 
 func rewards():
-	box(0,0,640,360,Color("100f20b5"))
-	var voting=raid.phase=="vote"
-	sprite(art.props[14],Vector2(230,44),.75)
-	center(320,29,"전리품 투표" if voting else "분배 완료",GOLD,24)
-	center(320,64,"중복 선택 시 추첨  ·  미당첨 및 미투표 시 남은 장비 무작위 지급" if voting else "획득한 장비는 재도전 시 적용됩니다",MILK)
-	for i in 4:
-		var item=raid.offers[i]
-		var x=16+153*i
-		var rect=Rect2(x,98,147,164)
-		var mine=(raid.party[me].vote==i) if voting else (raid.party[me].won==item)
-		var hover=rect.has_point(get_local_mouse_position()/2.0) and voting and vote_armed
-		var c=CLASS[item%4]
-		panel(x,98,147,164,PANEL.lerp(c,.22 if mine else .0),GOLD if mine or hover else LINE)
-		var at=Vector2(x+73,137)
-		for r in [26,30]:
-			var pts=PackedVector2Array()
-			for k in 7:
-				pts.append(at+Vector2.from_angle(k*TAU/6+PI/2)*r)
-			draw_polyline(pts,Color(c,.65),1)
-		draw_circle(at,25,INK)
-		var pt=Vector2(x+73,136+sin(anim*3+i)*2)
-		for j in 5:
-			var a=j*TAU/5+anim*.5
-			spark(pt+Vector2.from_angle(a)*19,c,1)
-		sprite(art.icons[item],pt,1.5)
-		center(x+73,169,Raid.GEARS[item][0],c)
-		center(x+73,190,Raid.GEARS[item][1],MILK,11)
-		var votes=[]
-		for p in raid.party.values():
-			if (voting and p.vote==i) or (not voting and p.won==item):
-				votes.append("P"+str(p.slot+1))
-		center(x+73,222,"  ".join(votes) if votes.size() else "—",GOLD)
-		if not voting and raid.party[me].won==item:
-			center(x+73,241,"선택 획득" if raid.party[me].vote==i else "무작위 획득",GREEN)
-		if voting and vote_armed and raid.party[me].vote<0:
-			buttons.append([rect,"vote"+str(i)])
-	if voting and not vote_armed:
-		center(320,264,"공격 버튼을 놓고 잠시 기다려 주세요",GOLD)
-	center(320,282,"P"+str(raid.party[me].slot+1)+"  ·  "+("투표 마감  " if voting else "결과까지  ")+str(ceili(raid.timer))+"초",GREEN)
-	bar(190,308,260,6,raid.timer/(22.0 if voting else 3.2),GREEN)
+	var pack=raid.pack
+	if not raid.party.has(pack.turn):
+		return
+	var active=raid.party[pack.turn]
+	var mine=pack.turn==me
+	if bag_version!=pack.version or not mine:
+		bag_choice=-1
+	var mouse=get_local_mouse_position()/2.
+	var cell=bag_cell(mouse)
+	var inside=Rect2i(Vector2i.ZERO,Raid.Bag.SIZE).has_point(cell)
+	box(0,0,640,360,Color("0e0b19ba"))
+	panel(19,13,602,334,Color("211a29fc"),LINE)
+	text_at(37,22,"공용 가방",GOLD,20)
+	text_at(157,30,"P%d  %s"%[active.slot+1,"내 차례" if mine else "배치 중"],GREEN if mine else PALE)
+	text_at(596,27,"원정 보상   /   %02d"%pack.round,PALE,12,2)
+	box(37,53,563,1,LINE)
+	text_at(38,59,"세 장비 중 하나를 선택하세요" if mine else "동료의 선택을 기다리는 중",MILK,11)
+	for i in 3:
+		var item=active.choices[i]
+		var info=Raid.GEARS[item]
+		var c=ELEMENT[i]
+		var y=80+i*53
+		var rect=Rect2(36,y,244,47)
+		var glow=i==bag_choice or (mine and rect.has_point(mouse))
+		panel(36,y,244,47,INK.lerp(c,.2 if glow else .05),MILK if glow else c.darkened(.22))
+		sprite(art.icons[item],Vector2(60,y+23),1.)
+		text_at(83,y+4,info[0],c,13)
+		text_at(83,y+24,"팀 "+info[1]+" +%d%%"%info[2],MILK,11)
+		for d in Raid.Bag.footprint(item,rotation_count if i==bag_choice else 0,Vector2i.ZERO):
+			box(231+d.x*9,y+10+d.y*9,8,8,c)
+		if mine:
+			buttons.append([rect,"pick_"+str(i)])
+	for i in 3:
+		var y=245+17*i
+		box(40,y+4,6,6,ELEMENT[i])
+		box(48,y+4,6,6,ELEMENT[(i+1)%3])
+		text_at(62,y,Raid.Bag.LINKS[i],PALE,10)
+		text_at(274,y,"×%d"%pack.stats[i+3],GOLD,10,2)
+	for x in 8:
+		for y in 6:
+			var at=BAG_ORIGIN+Vector2(x,y)*SLOT
+			box(at.x,at.y,31,31,Color("4d3945"))
+			box(at.x+1,at.y+1,29,29,Color("181424"))
+			spark(at+Vector2(15,15),Color("463647"),2)
+	for i in pack.bag.size():
+		var piece=pack.bag[i]
+		draw_piece(piece.cells,piece.item,.3 if i+3==bag_choice else 1.)
+	var status="장비 선택 후 빈칸 클릭 · 기존 장비도 옮길 수 있어요"
+	if bag_choice>=0:
+		status="R 회전 · 우클릭 취소"
+		if bag_choice<3 and not auto_plan.retire.is_empty():
+			status="자동 배치 시 붉은 장비 %d개 교체"%auto_plan.retire.size()
+			for index in auto_plan.retire:
+				draw_piece(pack.bag[index].cells,pack.bag[index].item,.85,true)
+		if inside:
+			var item=chosen_item()
+			var cells=Raid.Bag.footprint(item,rotation_count,cell)
+			var links=Raid.Bag.links(pack.bag,Raid.Bag.pieces(pack.bag,bag_choice-3),item,cells)
+			draw_piece(cells,item,.84,links==null)
+			status="배치 불가" if links==null else "인접 시너지 %d개   ·   클릭하여 배치"%links.size()
+	elif inside:
+		var over=Raid.Bag.pieces(pack.bag).get(cell,-1)
+		if over>=0:
+			var entry=pack.bag[over]
+			var info=Raid.GEARS[entry.item]
+			status="P%d   %s   /   %s +%d%%"%[entry.slot+1,info[0],info[1],info[2]]
+	for i in 3:
+		center(355+93*i,57,["탄","충전","스킬"][i]+" +%d%%"%pack.stats[i],ELEMENT[i],11)
+	center(451,277,"다른 색의 변이 닿으면 팀 전체 강화",GOLD,11)
+	if mine:
+		text_at(39,309,status,MILK,10)
+		if bag_choice>=0:
+			button(301,302,77,29,"회전 R","rotate")
+			button(384,302,65,29,"취소","cancel")
+			if bag_choice<3:
+				button(455,302,145,29,"자동 배치" if auto_plan.retire.is_empty() else "표시 장비 교체","auto",true)
+	else:
+		center(320,309,"모두 배치하면 전투 결과가 표시됩니다",MILK,11)
 
 func end_screen(win):
 	box(0,0,640,360,Color("100f20b8"))
@@ -923,7 +669,7 @@ func end_screen(win):
 	text_at(303,78,"총 피해량",PALE,12,2)
 	text_at(378,78,"비중",PALE,12,2)
 	text_at(450,78,"DPS",PALE,12,2)
-	text_at(584,78,"획득 장비",PALE,12,2)
+	text_at(584,78,"가방 기여",PALE,12,2)
 	for i in rows.size():
 		var p=rows[i]
 		var y=101+39*i
@@ -988,21 +734,18 @@ func _draw():
 	elif raid.party.has(me):
 		scenery(raid.stage)
 		if raid.phase=="battle":
-			layer(4.0/3)
-			warnings()
+			board()
+			layer(ARENA_SCALE)
 			boss_art()
 			combatants()
 			particles()
-			var m=screen_to_arena(get_local_mouse_position())
-			draw_arc(m,6,0,TAU,12,MILK,1)
-			spark(m,GOLD,2)
 			layer(2)
 			cutins()
 			hud()
 			counter_banner()
 		elif raid.phase=="clear":
 			clear_scene()
-		elif raid.phase in ["vote","result"]:
+		elif raid.phase=="bag":
 			rewards()
 		else:
 			end_screen(raid.phase=="victory")
