@@ -15,7 +15,6 @@ const PINK=Color("e4a1b4")
 const RED=Color("ed667b")
 const CLASS=[Color("88cbd3"),GREEN,Color("c5a1ec"),PINK]
 const LABELS=["쌍단검 · 근접","연사 · 원거리","폭발 · 원거리","증폭 · 중거리"]
-const STATUS={"weave":"교차 광선","pollen":"꽃가루 소용돌이","frost":"빙결 전선","mirror":"거울 꽃","hands":"회전 십자","echo":"시간 잔상","rest":"주시","break":"빈틈","groggy":"그로기 ×1.8","blue":"전방 카운터!","rush":"돌진","core":"대지 붕괴","rain":"낙석","cleave":"도끼 베기","return":"뒤돌아 베기","slam":"지면 강타","quake":"외곽 폭발","leap":"도약 강타"}
 var raid=Raid.new()
 var art=Atlas.new()
 var sound=Audio.new()
@@ -560,7 +559,7 @@ func combatants():
             var ghost=pilots.get(id,preview)
             ghost.draw_pose(self,p.role,Vector2(at.x,maxf(at.y-19,143)),PLAYER_SCALE,p.aim,ghost.phase)
             spark(at-Vector2(0,36),MILK,5)
-            center(at.x,at.y+12,"구조 "+str(int(100*p.down/Raid.RESCUE_TIME))+"%",GREEN)
+            center(at.x,at.y+12,"P"+str(p.slot+1),GREEN,10)
             bar(at.x-24,at.y+30,48,5,p.down/Raid.RESCUE_TIME,GREEN)
             continue
         draw_set_transform(render_point(at+Vector2(0,7)),0,Vector2(1,.4)*factor)
@@ -587,11 +586,10 @@ func combatants():
                 draw_arc(hover+p.aim.orthogonal()*side*6,39+j*5,a-1.12+side*.32,a+1.12+side*.32,20,Color([MILK,c,BLUE][j],pilot.thrust*.88),3-j*.75)
         bar(at.x-15,at.y+15,30,4,float(p.hp)/p.max,c)
         if raid.party.size()>1:
-            var w=63 if id<0 else 24
             var upper_limit=218 if raid.party.values().any(func(member):return member.cutin>0) else 139
             var yy=draw_y-57 if draw_y>upper_limit else at.y+21
-            rounded(at.x-w*.5,yy,w,16,Color("0a0815c7"))
-            center(at.x,yy+1,"P"+str(p.slot+1)+(" · BOT" if id<0 else ""),MILK if id==me else c,11)
+            rounded(at.x-11,yy,22,15,Color("0a0815c7"))
+            center(at.x,yy+1,"P"+str(p.slot+1),MILK if id==me else c,10)
     for shot in raid.bullets:
         var pos=shot[0]
         var enemy=shot[2]==0
@@ -721,109 +719,60 @@ func cutins():
         row+=1
 
 func party_hud():
-    var p=raid.party[me]
-    var c=CLASS[p.role]
-    var bg=Color("18192ef7")
-    panel(7,304,161,53,bg,c)
-    sprite(art.rigs[p.role][8],Vector2(26,330),.79,false,Color.WHITE if p.hp>0 else PALE)
-    text_at(46,308,"P"+str(p.slot+1)+" "+Raid.ROLES[p.role],c,12)
-    text_at(161,309,str(ceili(p.hp))+"/"+str(p.max),MILK,11,2)
-    if p.hp>0:
-        bar(46,327,115,12,float(p.hp)/p.max,c)
-        for k in range(1,8):
-            box(46+14*k,328,1,10,INK)
-        bar(46,343,115,6,p.energy/100.,GOLD)
+    var player=raid.party[me]
+    var tint=CLASS[player.role]
+    var background=Color("151827f5")
+    panel(10,310,297,42,background,LINE)
+    text_at(20,312,Raid.ROLES[player.role],tint,11)
+    var hp_label="%d/%d"%[player.hp,player.max] if player.hp>0 else "구조 대기"
+    text_at(131,313,hp_label,MILK if player.hp>0 else GREEN,10,2)
+    if player.hp>0:
+        bar(20,328,111,9,float(player.hp)/player.max,tint)
+        bar(20,340,111,4,player.energy/100.,GOLD)
     else:
-        bar(46,327,115,9,p.down/Raid.RESCUE_TIME,GREEN)
-        center(104,337,"구조 대기",PALE,11)
-    var skills=Raid.SKILLS[p.role]
-    var names=[skills[0],skills[1],"회피",skills[2],skills[4]]
+        bar(20,329,111,9,player.down/Raid.RESCUE_TIME,GREEN)
+    box(140,316,1,29,LINE)
+    var key_labels=["좌","우","SPC","E","R"]
     for i in 5:
-        var x=174+i*60
-        var tint=[c,BLUE,GREEN,c,GOLD][i]
-        var active=(p.cd[i]<=0 if i<4 else p.energy>=100) and p.hp>0
-        panel(x,304,57,53,bg,tint if active else LINE)
-        skill_icon(Vector2(x+17,321),p,i)
-        center(x+43,313,["좌","우","SPC","E","R"][i],tint,10)
-        var size=9 if font.get_string_size(names[i],HORIZONTAL_ALIGNMENT_LEFT,-1,10).x>51 else 10
-        center(x+28,337,names[i],MILK if active else PALE,size)
-    if raid.party.size()==1:
+        var x=160+31*i
+        skill_icon(Vector2(x,325),player,i)
+        center(x,337,key_labels[i],MILK,9)
+
+    var ally_count=raid.party.size()-1
+    if ally_count==0:
         return
-    panel(477,304,156,53,bg,LINE)
+    var height=ally_count*10+8
+    var top=352-height
+    panel(536,top,94,height,background,LINE)
     var row=0
     for id in raid.party:
         if id==me:
             continue
         var ally=raid.party[id]
-        var y=330+(row-(raid.party.size()-2)*.5)*16
-        var tint=CLASS[ally.role]
-        text_at(482,y-8,"P"+str(ally.slot+1)+" "+Raid.ROLES[ally.role],tint,10)
-        if ally.hp>0:
-            bar(540,y-4,53,8,float(ally.hp)/ally.max,tint)
-            text_at(627,y-8,str(ceili(100.0*ally.hp/ally.max))+"%",MILK,10,2)
-        else:
-            bar(540,y-4,53,8,ally.down/Raid.RESCUE_TIME,GREEN)
-            text_at(627,y-8,"구조",GREEN,10,2)
+        var y=top+3+row*10
+        var color=CLASS[ally.role] if ally.hp>0 else GREEN
+        text_at(542,y,"P"+str(ally.slot+1),color,9)
+        var progress=float(ally.hp)/ally.max if ally.hp>0 else ally.down/Raid.RESCUE_TIME
+        bar(561,y+4,62 if ally.hp>0 else 39,5,progress,color)
+        if ally.hp<=0:
+            text_at(624,y,"구조",GREEN,8,2)
         row+=1
 
 func hud():
-    var b=raid.boss
-    var mine=raid.party[me]
-    var ratio=b.hp/b.max
-    var layers=ceili(ratio*20)
-    var pal=[Color("b93d52"),Color("c65760"),Color("954359"),Color("b7334e")]
-    var gold=Color("ae895f")
-    box(0,0,640,44,Color("121426ed"))
-    panel(99,2,442,41,Color("202037ff"),gold)
-    for side in [-1,1]:
-        var x=320+side*221
-        for j in 3:
-            box(x-13-j*4,18+j*4,26+j*8,2,gold)
-        for j in 10:
-            box(x-j,13+j,2*j+1,1,gold)
-            box(x-j,31-j,2*j+1,1,gold)
-        draw_circle(Vector2(x,22),6,INK)
-        spark(Vector2(x,22),RED,4)
-    text_at(117,3,"군단장",GOLD,11)
-    center(320,2,Raid.NAMES[raid.stage],MILK)
-    text_at(523,3,"%.1f%%"%(ratio*100),MILK,11,2)
-    box(114,18,410,12,INK)
-    box(115,19,408,10,pal[(layers+2)%4].darkened(.52) if layers>1 else PANEL)
-    var w=408*clampf(ratio*20-layers+1,0,1)
-    box(115,19,w,10,pal[(layers-1)%4])
-    box(115,19,w,2,Color(1,.9,.8,.44))
-    for i in range(1,10):
-        box(115+i*40.8,19,1,10,Color("17142e88"))
-    center(320,17,str(ceili(b.hp))+" / "+str(int(b.max)),MILK,10)
-    text_at(521,16,"×"+str(layers),GOLD,12,2)
-    bar(115,30,408,4,ratio,RED)
-    bar(115,35,408,5,b.stun/100.0,Color("a18ada"))
-    for threshold in [.36,.72]:
-        box(116+406*threshold,30,2,4,MILK)
-    var accent=BLUE if b.mode=="blue" else GOLD
-    center(51,5,"%02d:%02d"%[int(b.elapsed/60),int(b.elapsed)%60],GOLD)
-    center(51,21,"무력 "+str(int(b.stun))+"%",MILK,11)
-    center(588,5,STATUS.get(b.mode,Raid.Attacks.NAMES.get(b.mode,"")) if b.mode!="core" else ["대지 붕괴","등불 행진","빙화 각인","시계 추적"][raid.stage],accent,11)
-    bar(553,24,73,7,b.time/b.length,accent)
-    var hint=""
-    if mine.hp<=0:
-        hint="동료가 원 안에 머물면 부활합니다"
-    elif b.mode=="core":
-        hint=Raid.GUIDE[raid.stage]+"   %.1f초"%b.time
-    elif b.mode=="groggy":
-        hint="무력화 성공   ·   피해 180%"
-    elif raid.party.values().any(func(p):return p.hp<=0):
-        hint="동료의 원에 머물러 구조하세요"
-    if hint!="":
-        var hint_y=96 if raid.party.values().any(func(member):return member.cutin>0) else 46
-        panel(201,hint_y,238,20,INK,GOLD)
-        center(320,hint_y+2,hint,GOLD,11)
-    var buffs=[]
-    for pair in [["mark","낙인"],["song","진격"],["chorus","합창"]]:
-        if b[pair[0]]>0:
-            buffs.append(pair[1]+" "+str(ceili(b[pair[0]]))+"초")
-    if buffs:
-        text_at(8,282,"  ".join(buffs),GOLD,11)
+    var boss=raid.boss
+    var ratio=boss.hp/boss.max
+    var elapsed="%02d:%02d"%[int(boss.elapsed/60),int(boss.elapsed)%60]
+    panel(163,7,314,36,Color("17172bf3"),GOLD.darkened(.2))
+    text_at(174,9,elapsed,PALE,10)
+    center(320,8,Raid.NAMES[raid.stage],MILK,11)
+    text_at(466,9,"%.0f%%"%(ratio*100),MILK,10,2)
+    bar(174,24,292,8,ratio,RED)
+    bar(174,35,292,4,boss.stun/100.,Color("bda8ed"))
+
+    if boss.mode=="core":
+        var hint_y=98 if raid.party.values().any(func(member):return member.cutin>0) else 47
+        panel(216,hint_y,208,21,Color("151827f5"),GOLD)
+        center(320,hint_y+2,Raid.GUIDE[raid.stage],GOLD,11)
     party_hud()
 
 func rewards():
