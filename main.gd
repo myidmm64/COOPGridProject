@@ -366,7 +366,7 @@ func _process(_dt):
     steam_room.poll()
 
 func _physics_process(dt):
-    sound.select_score(chosen if screen=="title" else raid.stage)
+    sound.select_score(raid.stage if screen=="run" and raid.phase in ["intro","battle","clear"] else 2)
     anim+=dt
     if freeze<=0 and (net or not (confirm_leave or help)):
         advance_flight(dt)

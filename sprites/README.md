@@ -27,12 +27,12 @@ Steamworks 예제 Spacewar의 App ID 480으로 개발 테스트를 합니다. �
 
 전투용 4×4 시트의 행은 전사, 궁수, 마법사, 서포터 순입니다. heroes.png는 대기, 준비, 공격, 회수 자세이며 flight.png는 비행 시작부터 가속, 활공, 복귀까지의 자세입니다. 두 시트의 셀은 모두 112×104이며 전투 중 1280×720 화면에서 1배로 보입니다. 키프레임의 기준은 몸통입니다. flight.gd에서 칸 이동과 공격에 맞춰 프레임을 고릅니다. 마력탄은 보스 방향으로 날아갑니다.
 
-monsters.png는 브론, 루네, 설아, 오르 순입니다. 각 108×108 셀을 2배로 표시합니다. 기본 자세, 공격 준비, 발동, 무력화 순입니다. 캐릭터 선택 일러스트 select.png와 컷인 portraits.png는 같은 직업 순서로 2×2 배치했습니다. 전투 배경 court0~3과 메뉴 배경 sky0~3은 640×360입니다. 이동 범위와 기믹은 각각 raid.gd 및 boss_mechanics.gd에서 계산합니다.
+monsters.png는 브론과 루네 순으로 4열 2행입니다. 각 108×108 셀을 2배로 표시합니다. 기본 자세, 공격 준비, 발동, 무력화 순입니다. 캐릭터 선택 일러스트 select.png와 초상화 portraits.png는 같은 직업 순서로 2×2 배치했습니다. 전투 배경 court0~1과 메뉴 배경 sky0~1은 640×360입니다. 이동 범위와 기믹은 각각 raid.gd 및 boss_mechanics.gd에서 계산합니다.
 
-spells.png는 보스·투사체·특수기·궁극기, bursts.png는 참격·충격·빙결·회오리의 진행 순서입니다. props.png는 기믹 오브젝트와 전장별 입자, 아이콘입니다. 전장 칸과 눈금, 공격 예고는 view.gd에서 그립니다.
+spells.png의 각 행에는 직업별 무기, 마력탄, 상태 아이콘, 전장 장식을 담았습니다. bursts.png는 참격, 별빛 타격, 결정 파편, 마법 파동이 각각 네 프레임으로 펼쳐집니다. 전장 칸과 눈금, 공격 예고는 view.gd에서 그립니다.
 
 ## 제작과 검수
 
-[Krene의 동작 시트 예시](https://www.krene.com/blog/ai-pixel-art-sprite-animation-workflow#02动态精灵图制作)를 참고했습니다. 새 원화는 내장 image_gen으로 제작했고 제작 프롬프트는 prompts.json에 기록했습니다. 색 배경 제거 후 연결된 영역을 분리해 고정 크기 셀로 정렬하고 팔레트와 알파를 정리했습니다. 도구 폴더의 export_sprites.gd를 --headless --script res://tools/export_sprites.gd -- "새 폴더 절대경로" 인수로 실행하면 직업별 8장 시트를 추출합니다.
+원화는 image_gen으로 제작했고 프롬프트를 prompts.json에 기록했습니다. 각 프레임을 분리한 후 몸통 위치와 여백을 맞췄습니다. Godot 실행 시 --headless --script res://tools/export_sprites.gd -- "새 폴더 절대경로" 인수로 직업별 8장 시트를 추출할 수 있습니다. --headless --script res://tools/test_grid.gd 로 전투 규칙을 검사합니다.
 
-Sound로 제작한 음원을 편집해 사용합니다. forge, moon, winter, clock은 스테레오 48 kHz 반복곡이며 끝부분과 처음을 0.48초 겹쳐 연결했습니다. 효과음은 직업별 기본 공격 4종과 타격, 카운터, 회피, 피격, 경보, 궁극기, 보상, 메뉴 선택입니다. 음량과 반복 제한은 sound.gd에 있습니다.
+Sound로 제작한 메뉴(home), 브론(forge), 루네(moon) 음악은 48 kHz 스테레오로 반복 재생합니다. 곡이 바뀔 때 0.8초간 교차합니다. 효과음은 직업별 공격 4종, 타격, 주사위, 카운터, 경보, 피격, 특수기, 선택, 클리어 총 12종입니다. 음량과 연속 재생 간격은 sound.gd에서 조절합니다.

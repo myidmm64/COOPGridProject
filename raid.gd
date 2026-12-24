@@ -193,6 +193,7 @@ func fracture():
     boss.cracks=[]
 
 func restore():
+    event("roll")
     for c in run.holes:
         zones[c]=0
     run.holes=[]
@@ -266,6 +267,7 @@ func counter(p):
         p.energy=minf(100,p.energy+8.)
         var label=p.name if p.name!="" else "P%d %s"%[p.slot+1,ROLES[p.role]]
         fx(p.pos,"counter_success",Color.WHITE,label,1.1)
+        fx(p.pos,"guard",Color.WHITE,"",.36,Vector2.ZERO,p.peer)
         event("counter")
 
 func advance_bullets(dt):
@@ -296,6 +298,7 @@ func advance_bullets(dt):
         var hit=mini(enemy.hp-floor_hp,roundi(shot[2]*scale))
         boss.hp-=hit
         p.damage+=hit
+        event("hit")
         boss.flash=.07
         if not shot[6]:
             p.energy=minf(100,p.energy+1.25*(3 if p.role==2 and shot[9]==0 else 1))
@@ -396,6 +399,7 @@ func step(dt,commands):
         timer-=dt
         if timer<=0:
             phase="battle"
+            event("roll")
         return
     if phase=="clear":
         timer-=dt
@@ -451,6 +455,7 @@ func step(dt,commands):
                 break
         p.down=p.down+dt if helper!=null else 0.
         if p.down>=RESCUE_TIME:
+            fx(p.pos,"rescue",Color.WHITE,"",.52,Vector2.ZERO,p.peer)
             helper.saves+=1
             p.hp=ceili(p.max*.3)
             p.down=0.

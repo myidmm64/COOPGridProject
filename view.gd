@@ -3,17 +3,17 @@ extends Node2D
 const Raid=preload("res://raid.gd")
 const Atlas=preload("res://atlas.gd")
 const Audio=preload("res://sound.gd")
-const INK=Color("15142b")
-const PANEL=Color("28233f")
-const LINE=Color("837196")
-const PALE=Color("d5c2b8")
-const MILK=Color("fff0dc")
-const GOLD=Color("ffd08b")
+const INK=Color("101b31")
+const PANEL=Color("1e3046")
+const LINE=Color("637b92")
+const PALE=Color("c9ccd3")
+const MILK=Color("fff7de")
+const GOLD=Color("ffd58a")
 const GREEN=Color("87d3b6")
 const BLUE=Color("89c7ed")
 const PINK=Color("e4a1b4")
 const RED=Color("ed667b")
-const CLASS=[Color("ffad69"),GREEN,Color("c5a1ec"),PINK]
+const CLASS=[Color("ff9174"),Color("8be3bc"),Color("c8b5ff"),Color("ffa8c6")]
 const LABELS=["참격 · 무력화","화살 · 연타","눈금 · 폭발","노래 · 증폭"]
 var raid=Raid.new()
 var art=Atlas.new()
@@ -98,7 +98,7 @@ func panel(x,y,w,h,c=PANEL,border=LINE):
 func button(x,y,w,h,caption,action,primary=false):
 	var rect=Rect2(x,y,w,h)
 	var hover=rect.has_point(get_local_mouse_position()/2.0)
-	var c=Color("954256") if primary else Color("332944")
+	var c=Color("9f4346") if primary else Color("23374c")
 	panel(x,y,w,h,c.lightened(.18) if hover else c,Color.WHITE if hover else (GOLD if primary else LINE))
 	text_at(x+w/2,y+(h-12)/2-2,caption,MILK,12,1,false)
 	buttons.append([rect,action])
@@ -163,7 +163,7 @@ func character(role,pos,zoom,aim):
 
 func scenery(n):
 	draw_texture(art.grounds[n],Vector2.ZERO)
-	box(0,0,640,360,Color("170f2335"))
+	box(0,0,640,360,Color("100d2b62"))
 	# Drift behind the warning layer. Leave landing sites and safe pads clear.
 	for i in 31:
 		var time=anim*(.67+i%5*.09)
@@ -171,11 +171,11 @@ func scenery(n):
 		var x=fposmod(i*179+drift*14+time*5,640)
 		var y=fposmod(i*137+time*[-26,24,31,-7][n],360)
 		var fade=(.19+.16*absf(drift))*(1.0 if y<100 or y>284 else .54)
-		sprite(art.props[4+n],Vector2(x,y),.09+.033*(i%3),false,Color(Color.WHITE,fade),drift*.45)
+		sprite(art.spells[12+n],Vector2(x,y),.09+.033*(i%3),false,Color(Color.WHITE,fade),drift*.45)
 
 func night_sky():
 	draw_texture(art.skies[1],Vector2.ZERO)
-	box(0,0,640,360,Color("16132c79"))
+	box(0,0,640,360,Color("0e183945"))
 	for i in 58:
 		var x=posmod(137*i+int(anim*(2+i%5)),640)
 		var y=posmod(53*i-int(anim*3.),346)
@@ -184,7 +184,7 @@ func night_sky():
 func title_screen():
 	night_sky()
 	var col=CLASS[selected]
-	box(0,0,640,42,Color("151229dd"))
+	box(0,0,640,42,Color("111e32eb"))
 	box(0,41,640,1,LINE)
 	text_at(23,5,"별숲 원정대",MILK,23)
 	text_at(161,15,"S T A R G R O V E",GOLD,10)
@@ -199,7 +199,7 @@ func title_screen():
 		var y=51 if active else 54
 		var frame=c if active else (MILK if hover else LINE)
 		panel(x,y,143,154,INK.lerp(c,.20 if active else .075),frame)
-		var pos=Vector2(x+71,y+67)
+		var pos=Vector2(x+71,y+65)
 		for j in 3:
 			draw_circle(pos,53-j*10,Color(c,.048))
 		draw_arc(pos,55,0,TAU,48,Color(c,.3),1)
@@ -214,8 +214,8 @@ func title_screen():
 			box(x+7,y+152,129,2,c)
 		center(x+71,y+124,Raid.ROLES[i],c if active else MILK,16)
 		buttons.append([rect,"role"+str(i)])
-	panel(22,213,596,45,Color("19182eef"),col)
-	sprite(art.spells[12+selected],Vector2(46,235),.85)
+	panel(22,213,596,45,Color("14263aef"),col)
+	sprite(art.spells[selected],Vector2(46,235),1.)
 	text_at(68,218,Raid.SKILLS[selected][0],col,13)
 	text_at(68,236,Raid.SKILLS[selected][1],MILK,11)
 	box(273,220,1,31,LINE)
@@ -231,7 +231,7 @@ func title_screen():
 	button(323,307,295,38,"Steam 친구와 함께","steam_menu")
 
 func steam_screen():
-	draw_texture(art.skies[chosen],Vector2.ZERO)
+	draw_texture(art.skies[0],Vector2.ZERO)
 	box(0,0,640,360,Color("090815bd"))
 	panel(120,59,400,245)
 	center(320,76,"Steam 멀티플레이",GOLD,22)
@@ -373,7 +373,7 @@ func board():
 	var mine=raid.party[me]
 	var edge=[Color("b17a52"),Color("9d83ac"),Color("6b98a3"),Color("a48b61")][raid.stage]
 	var base=[Color("392735"),Color("29263e"),Color("192e42"),Color("292639")][raid.stage]
-	box(32,55,576,254,Color("16142768"))
+	box(32,55,576,254,Color("12162ab5"))
 	draw_rect(Rect2(31,54,578,256),edge,false,1)
 	for x in [31,609]:
 		for y in [54,310]:
@@ -463,7 +463,7 @@ func boss_art():
 				draw_line(pt,pt-Vector2(0,corner.y*8),tint,2)
 				draw_line(pt,pt-Vector2(corner.x*8,0),tint,2)
 	if b.mode=="counter":
-		sprite(art.props[8],b.pos+Vector2(Raid.Grid.DIR[b.side])*75,.75)
+		sprite(art.spells[8],b.pos+Vector2(Raid.Grid.DIR[b.side])*75,1.5)
 
 func combatants():
 	for id in raid.party:
@@ -478,7 +478,7 @@ func combatants():
 			at.x+=((stacked.find(id)-(stacked.size()-1)*.5)*34)
 			at.y+=(-5 if stacked.find(id)%2==0 else 6)
 		if p.hp<=0:
-			sprite(art.props[15],at,.75)
+			sprite(art.spells[9],at+Vector2(0,sin(anim*4.)*2-5),1.5)
 			bar(at.x-21,at.y+17,42,6,p.down/Raid.RESCUE_TIME,GREEN)
 		else:
 			draw_circle(at+Vector2(0,14),19,Color("120c258a"))
@@ -488,8 +488,8 @@ func combatants():
 				pilot.draw_pose(self,p.role,at,.75,p.aim,pilot.phase)
 			else:
 				sprite(art.heroes[p.role*4],at-Vector2(0,10),.75)
-		box(at.x-14,at.y-43,28,14,INK)
-		center(at.x,at.y-45,"P"+str(p.slot+1),color,12)
+		box(at.x-14,at.y-50,28,14,INK)
+		center(at.x,at.y-52,"P"+str(p.slot+1),color,12)
 		if p.hp>0:
 			bar(at.x-19,at.y+26,38,5,float(p.hp)/p.max,color)
 
@@ -501,20 +501,26 @@ func particles():
 		var norm=shot[11].direction_to(at)
 		var c=CLASS[shot[7]]
 		var a=1. if shot[1]==me else ALLY_OPACITY
-		var size=6 if shot[6] else 3.6
+		var size=5 if shot[6] else 2.8
 		var past=at-norm*minf(17,shot[0].distance_to(at))
-		draw_line(past,at,Color(c,a*.58),size)
+		draw_line(past,at,Color(c,a*.5),size)
 		if shot[6]:
-			sprite(art.spells[4+shot[7]],at,.45,false,Color(1.,1.,1.,a),norm.angle())
-		draw_circle(at,size+2,Color(c,a*.26))
-		draw_circle(at,size,Color(c,a))
-		draw_circle(at,size*.57,Color(MILK,a))
+			sprite(art.spells[4+shot[7]],at,.75,false,Color(1,1,1,a),norm.angle() if shot[7]<2 else sin(anim*8.)*.16)
+		else:
+			draw_circle(at,size+1.8,Color(c,a*.27))
+			draw_circle(at,size,Color(c,a))
+			spark(at,Color(MILK,a),2)
 	for e in raid.effects:
+		var t=1.-e[4]/e[5]
+		if e[1]=="guard" or e[1]=="rescue":
+			sprite(art.burst(2 if e[1]=="guard" else 3,t),e[0],1.5)
+			continue
 		if e[1]!="hit":
 			continue
-		var t=1.-e[4]/e[5]
 		var alpha=1. if e[8]==me else ALLY_OPACITY
-		sprite(art.burst(1,t),e[0],1.5 if e[7] else .5,false,Color(1,1,1,alpha))
+		var role=raid.party[e[8]].role if raid.party.has(e[8]) else 1
+		var row=role if e[7] else 1
+		sprite(art.burst(row,t),e[0],1.5 if e[7] else .43,false,Color(1,1,1,alpha))
 		if e[7] and e[8]==me:
 			center(e[0].x,e[0].y-32-t*34,e[3],GOLD,17)
 
@@ -544,14 +550,14 @@ func cutins():
 			continue
 		var elapsed=1.35-actor.cutin
 		var visibility=clampf(minf(elapsed*9.0,(actor.cutin-.45)*6.0),0,1)
-		var position=Vector2(493+index*35-9*(1-visibility),3)
+		var position=Vector2(492+index*35-9*(1-visibility),2)
 		var region=Vector2(actor.role%2,int(actor.role/2))*cell
-		var face=region+cell*Vector2(.55,.48)
+		var face=region+cell*Vector2(.5,.5)
 		var crop=cell.y*.89
 		var points=PackedVector2Array()
 		var uv=PackedVector2Array()
 		for corner in octagon:
-			points.append(position+corner*26)
+			points.append(position+corner*28)
 			uv.append((face+(corner-Vector2(.5,.5))*crop)/PORTRAITS.get_size())
 		draw_polygon(points,PackedColorArray([Color.WHITE]),uv,PORTRAITS)
 		index+=1
@@ -559,7 +565,7 @@ func cutins():
 func hud():
 	var b=raid.boss
 	var p=raid.party[me]
-	panel(158,4,324,31,Color("1a1525"),LINE)
+	panel(158,4,324,31,Color("122039"),LINE)
 	text_at(168,6,"%02d:%02d"%[int(b.elapsed/60),int(b.elapsed)%60],PALE,10)
 	center(320,5,Raid.NAMES[raid.stage],MILK,12)
 	panel(12,5,128,29,Color("15142be8"),LINE)
@@ -584,8 +590,8 @@ func hud():
 	panel(30,315,233,41,Color("17152aee"),role_color.darkened(.2))
 	var part=PORTRAITS.get_size()/2
 	var top=Vector2(p.role%2,int(p.role/2))*part
-	var side=part.y*.79
-	draw_texture_rect_region(PORTRAITS,Rect2(35,320,31,31),Rect2(top+part*Vector2(.55,.48)-Vector2.ONE*side*.5,Vector2.ONE*side))
+	var side=part.y*.94
+	draw_texture_rect_region(PORTRAITS,Rect2(35,320,31,31),Rect2(top+part*Vector2(.5,.5)-Vector2.ONE*side*.5,Vector2.ONE*side))
 	text_at(72,317,"P%d"%(p.slot+1),role_color,10)
 	text_at(177,317,"%d / %d"%[p.hp,p.max],MILK,10,2)
 	bar(71,332,107,9,float(p.hp)/p.max,RED)
@@ -595,7 +601,7 @@ func hud():
 		var ratio=p.energy/100. if index==0 else 1.-p.cd[1]/Raid.COUNTER_COOLDOWN
 		var c=GOLD if index==0 else BLUE
 		panel(x,319,33,33,INK,c if ratio>=1 else LINE)
-		sprite(art.spells[12+p.role] if index==0 else art.props[8],Vector2(x+16,335),.65)
+		sprite(art.spells[p.role] if index==0 else art.spells[8],Vector2(x+16,335),1.)
 		if ratio<1:
 			box(x+1,320,31,31,Color("100d22ab"))
 			center(x+16,327,"%d%%"%int(p.energy) if index==0 else "%.1f"%p.cd[1],MILK,11)
@@ -634,6 +640,8 @@ func entrance():
 	bar(265,222,236,4,elapsed/Raid.INTRO,c)
 
 func end_screen(win):
+	if win:
+		draw_texture(art.skies[0],Vector2.ZERO)
 	box(0,0,640,360,Color("100f20b8"))
 	var rows=raid.party.values()
 	rows.sort_custom(func(a,b):return a.total+a.damage>b.total+b.damage)
@@ -641,7 +649,7 @@ func end_screen(win):
 	var total=maxf(1,rows.reduce(func(sum,p):return sum+p.total+p.damage,0))
 	text_at(44,21,"원정 성공" if win else "전멸",MILK if win else RED,25)
 	if win:
-		sprite(art.props[12],Vector2(180,35),.75)
+		sprite(art.spells[10],Vector2(180,35),.75)
 	text_at(594,32,Raid.DIFFICULTY[raid.run.difficulty]+"   ·   %d / 2    ·    재도전 %d회    ·    %.1f초"%[raid.run.leg+int(win),raid.run.retries,elapsed],PALE,12,2)
 	panel(42,69,556,197,INK,LINE)
 	text_at(57,78,"전투원",PALE)
@@ -704,7 +712,7 @@ func clear_scene():
 		box(320-width,220,2*width,1,GOLD)
 		if t>1.28:
 			center(320,150,Raid.NAMES[raid.stage]+" 격파!",GOLD,24)
-			sprite(art.props[13],Vector2(320,110),1.0)
+			sprite(art.spells[11],Vector2(320,110),1.5)
 			center(320,189,("다음 상대   "+Raid.SHORT[1-raid.stage]) if raid.run.leg==0 else "두 보스 토벌 완료",MILK)
 
 func _draw():

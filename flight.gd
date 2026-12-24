@@ -34,6 +34,9 @@ func advance(p,dt,cleared=false):
     elif dash:
         flying=true
         frame=1 if p.roll>.195 else (2 if p.roll>.058 else 3)
+    elif moving and p.cast<=0 and p.cutin<=.85 and p.walk<.085:
+        flying=true
+        frame=1 if p.walk<.035 else 2
     elif not cleared and (p.cutin>.85 or p.cast>0 or p.swing>0):
         var length=.17
         var remaining=p.swing

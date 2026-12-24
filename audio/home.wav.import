@@ -2,13 +2,13 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://dsgp28mxphjkt"
-path="res://.godot/imported/winter.wav-c70901de3852fe7e00afc9c74b5603ca.sample"
+uid="uid://c8q8tfhih8064"
+path="res://.godot/imported/home.wav-d906bb324caf2e3bd30110b5c2c8f92b.sample"
 
 [deps]
 
-source_file="res://audio/winter.wav"
-dest_files=["res://.godot/imported/winter.wav-c70901de3852fe7e00afc9c74b5603ca.sample"]
+source_file="res://audio/home.wav"
+dest_files=["res://.godot/imported/home.wav-d906bb324caf2e3bd30110b5c2c8f92b.sample"]
 
 [params]
 

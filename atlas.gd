@@ -9,13 +9,14 @@ var grounds=[]
 var skies=[]
 var spells=[]
 var bursts=[]
-var props=[]
 
-func grid(key, side=4):
+func grid(key, side=4, rows=0):
+    if rows==0:
+        rows=side
     var sheet=load("res://sprites/%s.png"%key)
-    var cell=sheet.get_size()/side
+    var cell=sheet.get_size()/Vector2(side,rows)
     var frames=[]
-    for y in side:
+    for y in rows:
         for x in side:
             var frame=AtlasTexture.new()
             frame.atlas=sheet
@@ -27,13 +28,12 @@ func grid(key, side=4):
 func build():
     heroes=grid("heroes")
     flight=grid("flight")
-    monsters=grid("monsters")
+    monsters=grid("monsters",4,2)
     select=grid("select",2)
     spells=grid("spells")
     bursts=grid("bursts")
-    props=grid("props")
     assert(heroes[0].get_size()==flight[0].get_size())
-    for i in 4:
+    for i in 2:
         grounds.append(load("res://sprites/court%d.png"%i))
         skies.append(load("res://sprites/sky%d.png"%i))
 
