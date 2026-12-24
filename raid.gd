@@ -8,7 +8,7 @@ const SKILLS = [
     ["마력탄", "서리 창", "유성 낙하", "마력 순환", "초신성", "조준 지점에 운석을 떨어뜨려요", "일반 공격 적중 시 특수기 0.5초 단축", "대폭발로 적을 강타하고 무력화"],
     ["섬광탄", "빛의 종", "진격의 노래", "별빛 낙인", "새벽의 합창", "8초간 파티 피해 +22%", "평타 적중 시 4초간 받는 피해 +8%", "10초간 파티 피해 +35% · 빛의 일격"]
 ]
-const NAMES = ["고목의 파수꾼 · 브론","달빛 나방 · 루네","빙화 여우 · 설아","시간의 눈 · 오르"]
+const NAMES = ["용광로의 수호자 · 브론","달빛 나방 · 루네","빙화 여우 · 설아","별시계의 파수꾼 · 오르"]
 const Mechanics=preload("res://boss_mechanics.gd")
 const BOSS_HIT_RADIUS=40.0
 const DODGE_COOLDOWN=7.0
@@ -335,7 +335,7 @@ func player_step(id,p,cmd,dt):
         else:
             var target=cmd[3] if cmd.size()>3 else boss.pos
             launch_player(p,p.aim,[0,450,288,326][p.role],[0,14,43,26][p.role],["","arrow","magic","seed"][p.role],target)
-        event("swing")
+        event(["blade","arrow","orb","bell"][p.role])
 
 func update_objects(dt):
     for i in range(bullets.size()-1,-1,-1):

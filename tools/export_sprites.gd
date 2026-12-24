@@ -16,33 +16,17 @@ func _initialize():
     var failed=false
     for i in 4:
         var stem=["warrior","archer","mage","support"][i]
-        var sheet=Image.create(108,48,false,Image.FORMAT_RGBA8)
-        var pixels=[]
-        var palette={}
-        var feet=[]
-        for j in 3:
-            var frame=atlas.heroes[i][j].get_image()
-            frame.convert(Image.FORMAT_RGBA8)
-            if j==0:
-                if frame.save_png(path.path_join(stem+"_idle.png"))!=OK:
+        var sheet=Image.create(112*4,104*2,false,Image.FORMAT_RGBA8)
+        for row in 2:
+            for col in 4:
+                var tile=(atlas.heroes if row==0 else atlas.flight)[i*4+col]
+                var frame=tile.atlas.get_image().get_region(Rect2i(tile.region))
+                frame.convert(Image.FORMAT_RGBA8)
+                var box=frame.get_used_rect()
+                if box.size.x<45 or box.size.y<48 or not Rect2i(1,1,110,102).encloses(box):
                     failed=true
-            feet.append(frame.get_used_rect().end.y-1)
-            sheet.blit_rect(frame,Rect2i(0,0,36,48),Vector2i(j*36,0))
-        for y in 48:
-            for x in 108:
-                var c=sheet.get_pixel(x,y)
-                if c.a==0:
-                    continue
-                var hex="#"+c.to_html(true)
-                palette[hex]=true
-                pixels.append({"x":x,"y":y,"color":hex})
+                sheet.blit_rect(frame,Rect2i(0,0,112,104),Vector2i(col*112,row*104))
         if sheet.save_png(path.path_join(stem+".png"))!=OK:
             failed=true
-        var file=FileAccess.open(path.path_join(stem+".json"),FileAccess.WRITE)
-        if file:
-            file.store_string(JSON.stringify({"width":108,"height":48,"pixel_size":1,"background":"#ffffff00","pixels":pixels}))
-            file.close()
-        else:
-            failed=true
-        print(stem," palette=",palette.size()," bottom=",feet)
+        print(stem," poses = 8")
     quit(int(failed))

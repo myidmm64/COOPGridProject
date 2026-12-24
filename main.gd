@@ -192,7 +192,7 @@ func solo():
 func activate(action):
     if action.begins_with("vote") and not vote_armed:
         return
-    sound.play("dodge")
+    sound.play("select")
     if action.begins_with("bot_role_") or action.begins_with("bot_level_"):
         var index=int(action.right(1))
         if bot_setup_open and index<mini(bot_count,bot_capacity()):

@@ -1,75 +1,66 @@
 extends Node
+
+const TRACKS=["forge","moon","winter","clock"]
+const GAIN={"blade":-16,"arrow":-17,"orb":-18,"bell":-19,"hit":-16,"counter":-4,
+    "roll":-12,"hurt":-8,"alarm":-10,"ult":-13,"clear":-6,"select":-12}
+const SPACING={"hit":85,"bell":185,"orb":126,"arrow":100,"blade":105,"ult":850,"alarm":380}
 var sounds={}
+var last_play={}
 var track=-1
 var scores=[]
+var music=AudioStreamPlayer.new()
+var enabled=true:
+    set(value):
+        enabled=value
+        if not value:
+            music.stop()
+            for child in get_children():
+                if child!=music:
+                    child.stop()
+                    child.queue_free()
 
 func select_score(index):
     if track==index or scores.is_empty():
         return
     track=index
+    music.stop()
     music.stream=scores[index]
-    music.stream_paused=not enabled
-var music=AudioStreamPlayer.new()
-var enabled=true:
-    set(value):
-        enabled=value
-        music.stream_paused=not value
 
 func _ready():
-    var specs={
-        "hit":[370,53,.114,.47],"cast":[440,1100,.24,.06],
-        "counter":[1568,680,.41,.04],"roll":[300,72,.17,.36],
-        "hurt":[182,48,.25,.4],"alarm":[390,310,.39,.13],
-        "swing":[430,140,.085,.24],"ult":[120,1200,.49,.19],
-        "clear":[660,1320,.51,.03],"dodge":[780,1230,.22,.06]
-    }
-    for k in specs:
-        var a=specs[k]
-        sounds[k]=wave(a[0],a[1],a[2],a[3])
-    for i in 4:
-        var theme=AudioStreamWAV.load_from_file("res://Score%d.wav"%i)
+    for key in GAIN:
+        sounds[key]=load("res://audio/%s.wav"%key)
+    for name_key in TRACKS:
+        var theme=load("res://audio/%s.wav"%name_key)
         theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
-        theme.loop_end=theme.data.size()/2
+        theme.loop_end=roundi(theme.get_length()*theme.mix_rate)
         scores.append(theme)
-    music.volume_db=-9
+    music.volume_db=-10
     add_child(music)
     select_score(0)
-    # Start only after the first frame, when the scene has applied mute settings.
 
 func _process(_dt):
     if enabled and not music.playing:
         music.play()
 
-func wave(start,end,duration,noise):
-    var wav=AudioStreamWAV.new()
-    wav.mix_rate=22050
-    wav.format=AudioStreamWAV.FORMAT_16_BITS
-    var total=int(wav.mix_rate*duration)
-    var data=PackedByteArray()
-    data.resize(total*2)
-    var phase=0.0
-    for i in total:
-        var t=float(i)/total
-        phase+=TAU*lerpf(start,end,t)/wav.mix_rate
-        var h=sin(phase)+sin(phase*2)*.24+sin(phase*3)*.1+randf_range(-noise,noise)
-        data.encode_s16(i*2,int(h*13500*minf(1,t*54)*pow(1-t,2)))
-    wav.data=data
-    return wav
-
 func play(key):
+    key={"dodge":"clear","cast":"orb","swing":"blade"}.get(key,key)
     if not enabled or not sounds.has(key) or get_child_count()>22:
         return
+    var now=Time.get_ticks_msec()
+    if now-last_play.get(key,-1000)<SPACING.get(key,55):
+        return
+    last_play[key]=now
     var player=AudioStreamPlayer.new()
     add_child(player)
     player.stream=sounds[key]
-    player.volume_db=-15 if key in ["swing","hit"] else -7
+    player.volume_db=GAIN[key]
     player.finished.connect(player.queue_free)
     player.play()
 
 func _exit_tree():
     for player in get_children():
         if player is AudioStreamPlayer:
-            player.stream_paused=false
             player.stop()
             player.stream=null
     scores.clear()
+    sounds.clear()
