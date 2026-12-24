@@ -54,12 +54,12 @@ func draw_pose(view,role,at,zoom,aim,clock,tint=Color.WHITE,record=false):
     var lean=travel.x*facing
     var pitch=aim.y*.32*(swing+spell)
     var recoil=pain*.23
-    var tilt=.11*lean+.14*dash+.13*swing-recoil+.29*down+.016*wave
+    var tilt=.11*lean+.14*dash+.13*swing-recoil+.29*down+.016*wave+.14*turn
     var shift=Vector2(facing*(swing*3-pain*2),wave*1.8-2.6*spell+down*10+.65*travel.y)
     var pos=at+(shift-Vector2(0,9))*zoom
     var scale=zoom*view.factor*(1.-down*.24)
     var base=Transform2D(tilt,Vector2.ONE,0,-ROOT.rotated(tilt))
-    var root=Transform2D(0,Vector2(facing*(1-.38*turn),1)*scale,0,view.render_point(pos).round())*base
+    var root=Transform2D(0,Vector2(facing,1)*scale,0,view.render_point(pos).round())*base
     var color=tint.lerp(Color(1.55,1.35,1.23),pain).lerp(Color(.77,.92,1,.55),down)
     var arm=-.11*wave-.36*spell+.11*swing+pitch+.16*pain
     var wrist=[1.36,-.17,.82,.53][role]*swing+.44*spell+sin(clock-.4)*.045

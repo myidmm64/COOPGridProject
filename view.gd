@@ -26,7 +26,7 @@ var chosen=1
 var vote_armed=false
 const UI_SCALE=2.0
 const ARENA_SCALE=4.0/3.0
-const ARENA_VIEW=Transform2D(Vector2(ARENA_SCALE,0),Vector2(0,1.56),Vector2(0,-77))
+const ARENA_VIEW=Transform2D(0,Vector2.ONE*ARENA_SCALE,0,Vector2.ZERO)
 const PLAYER_SCALE=1.25
 const BOSS_SCALES=[1.70,1.88,1.80,1.66]
 var factor=UI_SCALE
@@ -174,8 +174,9 @@ func rainfall(limit=307):
 
 func scenery(n):
     var ground=art.grounds[n]
-    draw_texture_rect_region(ground,Rect2(0,0,640,72),Rect2(0,0,640,124))
-    draw_texture_rect_region(ground,Rect2(0,72,640,288),Rect2(0,124,640,236))
+    # Crop a 16:9 region from the original texture and scale both axes equally.
+    var crop_size=Vector2(640,360)/1.2
+    draw_texture_rect_region(ground,Rect2(0,0,640,360),Rect2(Vector2((640-crop_size.x)*.5,50),crop_size))
     box(0,44,640,260,Color("16132938"))
     if n==1:
         rainfall()
@@ -191,7 +192,7 @@ func scenery(n):
                 box(pos.x+1,pos.y-1,1,1,col)
 
 func title_screen():
-    draw_texture_rect(art.skies[chosen],Rect2(-45,-12,500,282),false)
+    draw_texture_rect(art.skies[chosen],Rect2(-45,-12,500,281.25),false)
     box(0,0,640,360,Color("0c0c2124"))
     box(397,0,243,225,INK)
     panel(12,10,181,58,Color("101023e3"),LINE)
@@ -518,30 +519,30 @@ func boss_art():
     var wind=clampf(1-b.time/maxf(.01,b.length),0,1)
     var attack=0.0 if b.mode in ["groggy","rest","break","core"] else sin(wind*PI)
     var pulse=sin(anim*3)
-    var stretch=Vector2.ONE
+    var size_pulse=1.0
     match raid.stage:
         0:
             offset+=b.dir*(-9*attack)
             rot+=b.dir.x*.15*attack
-            stretch.y+=pulse*.028-attack*.07
+            size_pulse+=pulse*.018-attack*.026
         1:
-            stretch.x=.83+.17*cos(anim*7+wind*TAU)
-            stretch.y=1+.04*sin(anim*7)
+            rot+=.07*sin(anim*7+wind*TAU)
+            offset.y+=3*cos(anim*7)
         2:
             offset.y-=abs(sin(anim*2.4))*6
-            stretch=Vector2(1+.11*attack,1-.14*attack)
+            size_pulse+=.035*attack
+            rot+=.08*b.dir.x*attack
         3:
             rot=dial_angle
             for i in 12:
                 spark(pos+offset+Vector2.from_angle(i*TAU/12)*62,GOLD,3 if int(anim*4)%12==i else 1)
-    stretch=stretch.lerp(Vector2(1.06,.83),slump)
+    scale_factor*=lerpf(size_pulse,.96,slump)
     offset.y=lerpf(offset.y,1.,slump)
     if raid.stage!=3:
         rot=lerp_angle(rot,.23,slump)
-    if b.dir.x<0 and raid.stage in [0,2]:
-        stretch.x*=-1
+    var facing=-1 if b.dir.x<0 and raid.stage in [0,2] else 1
     var enemy=art.enemies[raid.stage]
-    draw_set_transform(render_point(boss_display_point(pos+offset+jolt,raid.stage,scale_factor)),rot,stretch*scale_factor*factor)
+    draw_set_transform(render_point(boss_display_point(pos+offset+jolt,raid.stage,scale_factor)),rot,Vector2(facing,1)*scale_factor*factor)
     draw_texture(enemy,-enemy.get_size()*.5,color)
     layer(factor)
     draw_arc(b.pos,60,angle-1.01,angle+1.01,35,Color(tint,.74),2)
@@ -710,7 +711,8 @@ func cutins():
         var c=CLASS[p.role]
         panel(x,y,132,48,INK,c)
         var src=Vector2(p.role%2,int(p.role/2))*size+Vector2(size.x*.20,size.y*.16)
-        draw_texture_rect_region(PORTRAITS,Rect2(x+2,y+2,80,44),Rect2(src,size*Vector2(.78,.76)))
+        var crop_width=size.x*.78
+        draw_texture_rect_region(PORTRAITS,Rect2(x+2,y+2,80,44),Rect2(src,Vector2(crop_width,crop_width*44.0/80.0)))
         box(x+82,y+2,1,44,c)
         center(x+107,y+3,"P"+str(p.slot+1),c,11)
         center(x+107,y+17,Raid.ROLES[p.role],MILK,10)
