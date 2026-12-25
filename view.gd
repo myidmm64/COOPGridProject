@@ -441,13 +441,51 @@ func board():
 		if cell==b.cell:
 			draw_rect(Rect2(x+1,y+1,48,46),RED,false,2)
 
+# Local impact recoil is display-only. Keep the board, HUD and simulation still.
+func recoil():
+	return (Vector2(sin(anim*107.),cos(anim*83.)*.68)*shake).round()
+
+func shatter(at,start,t):
+	var fade=1.-t
+	var span=1.-pow(fade,3.)
+	var cyan=Color("64e8ff",fade)
+	var white=Color("f7ffff",fade)
+	var axis=start.direction_to(at)
+	if axis.is_zero_approx():
+		axis=Vector2.RIGHT
+	var normal=axis.orthogonal()
+	if t<.26:
+		draw_line(start,at+axis*48,Color("4fcfff",.64-t*2),9.-26.*t)
+		draw_line(start,at+axis*48,white,3.)
+	for i in 18:
+		var d=axis.rotated(i*TAU/18.+.13)
+		var length=54.+float((i*19)%57)
+		var head=at+d*(15.+span*length)
+		var tail=head-d*(6.+float(i%4)*7.)*fade
+		draw_line(tail,head,cyan if i%3 else white,1.+2.*fade)
+		if i%3==1:
+			spark(head,white,1+int(3.*fade))
+	for j in [-1,1]:
+		var a=axis.angle()+j*1.57
+		draw_arc(at,23+span*65,a-1.15,a+1.15,22,cyan,1.+3.*fade)
+		var edge=at+normal*j*(32+span*110)
+		draw_line(at+normal*j*span*77,edge,white,1.+3.*fade)
+	if t<.58:
+		sprite(art.burst(2,t/.58),at,2.25,false,Color(1,1,1,fade))
+
 func boss_art():
 	var b=raid.boss
 	var frame=3 if b.mode=="groggy" else (2 if b.slam>0 else int(not b.hazard.is_empty()))
 	var lift=round(3*sin(anim*3)+slump*16)
 	var brightness=1.+b.flash*2.
 	var center_at=b.pos+Vector2(0,lift-10)
-	center_at=center_at.clamp(Vector2(82,149),Vector2(878,393))
+	center_at=center_at.clamp(Vector2(82,149),Vector2(878,393))+recoil()
+	for e in raid.effects:
+		if e[1]=="shatter":
+			var age=e[5]-e[4]
+			frame=3 if age<.27 else frame
+			center_at+=e[6].direction_to(e[0])*round(9.*sin(PI*age/e[5])*(e[4]/e[5]))
+			brightness+=maxf(0.,1.4-age*13.)
 	var contact=Raid.point(b.cell)
 	draw_circle(contact,33,Color("160e20aa"))
 	draw_arc(contact,32,0,TAU,32,RED,2)
@@ -524,6 +562,9 @@ func particles():
 			spark(at,Color(MILK,a),2)
 	for e in raid.effects:
 		var t=1.-e[4]/e[5]
+		if e[1]=="shatter":
+			shatter(e[0],e[6],t)
+			continue
 		if e[1]=="guard" or e[1]=="rescue":
 			sprite(art.burst(2 if e[1]=="guard" else 3,t),e[0],1.5)
 			continue
@@ -531,7 +572,12 @@ func particles():
 			continue
 		var alpha=1. if e[8]==me else ALLY_OPACITY
 		var role=raid.party[e[8]].role if e[7] and raid.party.has(e[8]) else 1
-		sprite(art.burst(role,t),e[0],1.5 if e[7] else .75,false,Color(1,1,1,alpha))
+		sprite(art.burst(role,t),e[0],1.5 if e[7] or (e[8]==me and t<.45) else .75,false,Color(1,1,1,alpha))
+		if e[8]==me and t<.5:
+			var d=raid.boss.pos.direction_to(e[0])
+			for a in [-.8,.24,.8]:
+				var ray=d.rotated(a)
+				draw_line(e[0]+ray*(6+t*38),e[0]+ray*(22+t*16),Color(GOLD,1.-2.*t),2.)
 		if e[7] and e[8]==me:
 			center(e[0].x,e[0].y-32-t*34,e[3],GOLD,17)
 
@@ -542,13 +588,15 @@ func counter_banner():
 		var elapsed=effect[5]-effect[4]
 		var opacity=clampf(effect[4]*4.0,0,1)
 		var rise=round(8.0*(1.0-exp(-elapsed*16.0)))
-		var position=Vector2(320,143-rise)
+		var position=Vector2(320,103-rise)
 		var tint=BLUE.lerp(MILK,clampf(1.0-elapsed*4.0,0,1))
 		box(position.x-88,position.y+15,22,1,Color(BLUE,opacity))
 		box(position.x+66,position.y+15,22,1,Color(BLUE,opacity))
 		for offset in [Vector2(-1,0),Vector2(1,0),Vector2(0,-1),Vector2(0,1)]:
 			center(position.x+offset.x,position.y+offset.y,"카운터 성공",Color(INK,opacity),20)
 		center(position.x,position.y,"카운터 성공",Color(tint,opacity),20)
+		var width=font.get_string_size(str(effect[3]),HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+16
+		box(position.x-width*.5,position.y+25,width,18,Color(INK,.87*opacity))
 		center(position.x,position.y+25,effect[3],Color(MILK,opacity),12)
 
 func cutins():

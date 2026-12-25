@@ -163,6 +163,30 @@ func receive_audio(events:Array):
     for key in events:
         impact(key)
 
+# Separate reliable team cues from the high-frequency, owner-only impacts.
+@rpc("authority","call_remote","reliable",0)
+func team_cue(kind:String,value:int):
+    if kind=="voice":
+        sound.callout(value)
+    elif kind=="counter":
+        impact("parry")
+
+func dispatch_audio():
+    if not raid.events.is_empty():
+        receive_audio(raid.events)
+        if net:
+            receive_audio.rpc(raid.events)
+    for id in raid.personal:
+        if id==me:
+            receive_audio(raid.personal[id])
+        elif net and id in multiplayer.get_peers():
+            receive_audio.rpc_id(id,raid.personal[id])
+    for cue in raid.announcements:
+        team_cue(cue[0],cue[1])
+        if net:
+            team_cue.rpc(cue[0],cue[1])
+    raid.clear_audio()
+
 @rpc("any_peer","call_remote","reliable")
 func command_remote(round_id:int,move:Vector2i,bits:int,press:Vector2i):
     var id=multiplayer.get_remote_sender_id()
@@ -359,8 +383,10 @@ func _input(e):
 
 func impact(key):
     sound.play(key)
-    if key in ["counter","ult","volley","nova","chorus","hurt","hit","clear"]:
-        shake=maxf(shake,1.15 if key=="hit" else 3.7)
+    if key=="parry":
+        shake=8.
+    elif key=="hit":
+        shake=maxf(shake,2.5)
 
 func _process(_dt):
     steam_room.poll()
@@ -368,7 +394,7 @@ func _process(_dt):
 func _physics_process(dt):
     sound.select_score(raid.stage if screen=="run" and raid.phase in ["intro","battle","clear"] else 2)
     anim+=dt
-    shake=maxf(0,shake-15*dt)
+    shake=maxf(0,shake-32*dt)
     queue_redraw()
     if connecting:
         connection_timer-=dt
@@ -409,11 +435,7 @@ func _physics_process(dt):
                 pilots.clear()
             dirty=true
             input_by_id.clear()
-        for key in raid.events:
-            impact(key)
-        if net and not raid.events.is_empty():
-            receive_audio.rpc(raid.events)
-        raid.events.clear()
+        dispatch_audio()
     if net and (dirty or sync_left<=0):
         sync_left=SEND_INTERVAL
         dirty=false

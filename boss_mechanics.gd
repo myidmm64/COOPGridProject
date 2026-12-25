@@ -137,7 +137,7 @@ static func advance(r,dt):
                 p.hp=maxi(0,p.hp-(roundi((41 if b.kind==7 else 34)*[.69,1.,1.1][r.run.difficulty])))
                 p.flash=.24
                 b.missed=true
-                r.event("hurt")
+                r.private_sound(p.peer,"hurt")
         if not b.cracks.is_empty():
             r.fracture()
         elif b.kind>=0 and b.beat==0 and not r.run.holes.is_empty():

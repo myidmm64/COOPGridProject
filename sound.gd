@@ -1,15 +1,21 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"blade":-20,"arrow":-18,"orb":-23,"bell":-10,"hit":-24,"counter":-5,
+const GAIN={"parry":-3,"strike":-9,"heavy":-10,"dice":-6,"vstar":-4,"vsong":-5,"blade":-20,"arrow":-18,"orb":-23,"bell":-10,"hit":-24,"counter":-5,
     "roll":-10,"hurt":-8,"alarm":-12,"ult":-8,"volley":-9,"nova":-12,"chorus":-13,
     "clear":-8,"select":-12}
-const SPACING={"hit":160,"bell":290,"orb":220,"ult":500,
-    "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":700}
+const SPACING={"hit":86,"bell":290,"orb":220,"ult":500,
+    "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":240}
 # Alternate takes on a shared event clock. Do not use the raid RNG here.
-const TAKES={"orb":["blade","orb","blade"],"hit":["arrow","arrow","hit","arrow"]}
-const PRIORITY=["counter","alarm","hurt","clear"]
-var counts={"orb":0,"hit":0}
+const TAKES={"orb":["blade","orb","blade"],"hit":["strike","heavy","strike"],"roll":["dice"]}
+const PRIORITY=["parry","counter","alarm","hurt","clear"]
+var counts={"orb":0,"hit":0,"roll":0}
+const LINES={2:"vstar",3:"vsong"}
+var line_queue=[]
+var speaking=false
+var voice:AudioStreamPlayer
+var duck=0.
+var parry_until=0
 var quiet_until=0
 var sounds={}
 var last_play={}
@@ -22,10 +28,16 @@ var enabled=true:
     set(value):
         enabled=value
         if not enabled:
+            line_queue.clear()
+            speaking=false
+            duck=0.
+            quiet_until=0
+            parry_until=0
+            last_play.clear()
             for child in get_children():
                 if child is AudioStreamPlayer:
                     child.stop()
-                    if child not in decks:
+                    if child not in decks and child!=voice:
                         child.queue_free()
         elif track>=0 and not decks.is_empty():
             mix=1.
@@ -45,7 +57,28 @@ func select_score(index):
     if enabled:
         player.play()
 
+func callout(role):
+    if enabled and role in LINES:
+        line_queue.append(LINES[role])
+        _next_line()
+
+func _next_line():
+    if speaking or not enabled or line_queue.is_empty() or Time.get_ticks_msec()<parry_until:
+        return
+    var key=line_queue.pop_front()
+    voice.stream=sounds[key]
+    voice.volume_db=GAIN[key]
+    speaking=true
+    voice.play()
+
+func _voice_finished():
+    speaking=false
+    _next_line()
+
 func _ready():
+    voice=AudioStreamPlayer.new()
+    add_child(voice)
+    voice.finished.connect(_voice_finished)
     for key in GAIN:
         sounds[key]=load("res://audio/%s.wav"%key)
     for name_key in TRACKS:
@@ -60,11 +93,17 @@ func _ready():
     select_score(2)
 
 func _process(dt):
-    if not enabled or track<0 or mix>=1.:
+    if not enabled or track<0:
+        return
+    _next_line()
+    var target=7. if speaking or Time.get_ticks_msec()<parry_until else 0.
+    duck=move_toward(duck,target,dt*(95. if duck<target else 21.))
+    if mix>=1.:
+        decks[active].volume_db=-10.-duck
         return
     mix=minf(1.,mix+dt/.8)
-    decks[active].volume_db=-10.+linear_to_db(maxf(.001,sin(mix*PI*.5)))
-    decks[1-active].volume_db=-10.+linear_to_db(maxf(.001,cos(mix*PI*.5)))
+    decks[active].volume_db=-10.-duck+linear_to_db(maxf(.001,sin(mix*PI*.5)))
+    decks[1-active].volume_db=-10.-duck+linear_to_db(maxf(.001,cos(mix*PI*.5)))
     if mix>=1.:
         decks[1-active].stop()
 
@@ -76,12 +115,14 @@ func play(key):
         return
     if get_child_count()>13 and key not in PRIORITY:
         return
+    if key=="parry":
+        parry_until=now+390
     if key in PRIORITY:
-        quiet_until=now+330
+        quiet_until=maxi(quiet_until,now+(395 if key=="parry" else 190))
         for stream in get_children():
             if stream.is_in_group("routine") and stream.playing:
                 stream.volume_db=minf(-31.,stream.volume_db)
-    elif key in TAKES and now<quiet_until:
+    elif key in ["hit","orb"] and now<quiet_until:
         return
     last_play[key]=now
     var take=key
@@ -95,6 +136,10 @@ func play(key):
         player.pitch_scale=[1.,.96,1.025,.935,1.01][counts[key]%5]
     player.stream=sounds[take]
     player.volume_db=GAIN[take]
+    if speaking and key not in PRIORITY:
+        player.volume_db-=5.
+    if key=="roll" and now<parry_until:
+        player.volume_db-=5.
     player.finished.connect(player.queue_free)
     player.play()
 

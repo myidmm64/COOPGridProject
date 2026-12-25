@@ -32,6 +32,8 @@ var run={"round":0,"difficulty":1,"first":0,"leg":0,"time":0.,"retries":0}
 var timer=0.
 var clock=0.
 var events=[]
+var personal={}
+var announcements=[]
 var pattern_index=0
 var core_index=0
 var deck=[]
@@ -118,7 +120,7 @@ func enter_fight():
     zones.clear()
     bullets.clear()
     effects.clear()
-    events.clear()
+    clear_audio()
     for c in Grid.tiles():
         zones[c]=rng.randi_range(1,6)
         run.rolling[c]=.52+.014*(c.x+c.y)
@@ -152,6 +154,19 @@ func fx(pos, kind, tint, value="", life=0.43, end=Vector2.ZERO, owner=0, spread=
     effects.append([pos,kind,tint,value,life,life,end,spread,owner])
     if effects.size()>48:
         effects.pop_front()
+
+func clear_audio():
+    events.clear()
+    personal.clear()
+    announcements.clear()
+
+func private_sound(peer,kind):
+    if peer<=0:
+        return
+    if not personal.has(peer):
+        personal[peer]=[]
+    if kind not in personal[peer]:
+        personal[peer].append(kind)
 
 func event(kind):
     if not events.has(kind):
@@ -196,13 +211,13 @@ func fracture():
     boss.cracks=[]
 
 func restore():
-    event("roll")
     for c in run.holes:
         zones[c]=0
     run.holes=[]
     for c in zones:
         if zones[c]==0:
             zones[c]=rng.randi_range(1,6)
+            event("roll")
             run.rolling[c]=.52+.014*(c.x+c.y)
     run.refresh=6.
 
@@ -215,9 +230,10 @@ func shoot(p,count,power,skill=false):
         bullets.append([origin,p.peer,power,-delay,length,(i-(count-1)*.5)*14,skill,p.role,enemy.pos,p.pips,origin,origin])
     if skill:
         p.cutin=1.35
-        event(CAST_SOUND[p.role])
+        private_sound(p.peer,CAST_SOUND[p.role])
+        announcements.append(["voice",p.role])
     else:
-        event("orb")
+        private_sound(p.peer,"orb")
 
 func arrive(p):
     p.pips=claimed.get(p.cell,zones[p.cell])
@@ -241,6 +257,7 @@ func skill(p):
             for c in zones:
                 if beside(p.cell,c) and not zones[c]:
                     zones[c]=rng.randi_range(1,6)
+                    event("roll")
                     run.rolling[c]=.52+.014*(c.x+c.y)
         3:
             shoot(p,1,125,true)
@@ -259,7 +276,8 @@ func counter(p):
         var label=p.name if p.name!="" else "P%d %s"%[p.slot+1,ROLES[p.role]]
         fx(p.pos,"counter_success",Color.WHITE,label,1.1)
         fx(p.pos,"guard",Color.WHITE,"",.36,Vector2.ZERO,p.peer)
-        event("counter")
+        fx(boss.pos,"shatter",Color.WHITE,"",.44,p.pos,p.peer)
+        announcements.append(["counter",p.peer])
 
 func advance_bullets(dt):
     for i in range(bullets.size()-1,-1,-1):
@@ -289,7 +307,8 @@ func advance_bullets(dt):
         var hit=mini(enemy.hp-floor_hp,roundi(shot[2]*scale))
         boss.hp-=hit
         p.damage+=hit
-        event("hit")
+        if hit>0:
+            private_sound(p.peer,"hit")
         boss.flash=.07
         if not shot[6]:
             p.energy=minf(100,p.energy+1.25)
