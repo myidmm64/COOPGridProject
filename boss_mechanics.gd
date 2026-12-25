@@ -200,7 +200,7 @@ static func telegraph(r):
             if party_hazard(r,c):
                 b.hazard.append(c)
         else:
-            if Grid.dangerous(r.stage,b.kind,c,b,r.zones[c]):
+            if Grid.dangerous(r.stage,b.kind,c,b,r.pattern_face(c)):
                 b.hazard.append(c)
     if b.kind==6 and b.hazard.is_empty():
         for turn in [2,1,3]:

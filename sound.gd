@@ -5,16 +5,13 @@ const MUSIC_GAIN=[-12.,-12.,-10.]
 const GAIN={"parry":-4,"strike":-15,"heavy":-14,"dice":-8,
     "blade":-24,"orb":-24,"bell":-13,"counter":-10,"hurt":-17,"alarm":-6,
     "ult":-12,"volley":-9,"nova":-13,"chorus":-16,"clear":-20,"select":-17}
-const SPACING={"hit":86,"bell":290,"orb":220,"ult":500,
-    "volley":450,"nova":650,"chorus":850,"alarm":360,"roll":0}
 # Alternate takes on a shared event clock. Do not use the raid RNG here.
 const TAKES={"orb":["blade","orb","blade"],"hit":["strike","heavy","strike"],"roll":["dice"]}
-const PRIORITY=["parry","counter","alarm","hurt","clear"]
 var counts={"orb":0,"hit":0,"roll":0}
 var duck=0.
 var parry_until=0
 var alarm_until=0
-var quiet_until=0
+var routine_duck=0.
 var sounds={}
 var last_play={}
 var track=-1
@@ -32,7 +29,7 @@ var enabled=true:
         enabled=value
         if not enabled:
             duck=0.
-            quiet_until=0
+            routine_duck=0.
             parry_until=0
             alarm_until=0
             last_play.clear()
@@ -113,7 +110,7 @@ func set_alarm_choice(index):
 func refresh_effect(stream):
     var take=stream.get_meta("take")
     var gain=fx_volume(take)
-    stream.volume_db=minf(gain,-31.) if stream.get_meta("ducked",false) else gain
+    stream.volume_db=gain-routine_duck if stream.is_in_group("routine") else gain
 
 func refresh_preview():
     if not is_instance_valid(preview_player) or preview_key=="":
@@ -154,6 +151,13 @@ func _process(dt):
         target=6.
     elif now<alarm_until:
         target=3.
+    var desired_routine=target*1.5
+    var previous_routine=routine_duck
+    routine_duck=move_toward(routine_duck,desired_routine,dt*(170. if desired_routine>routine_duck else 38.))
+    if previous_routine!=routine_duck:
+        for stream in get_children():
+            if stream.is_in_group("routine"):
+                refresh_effect(stream)
     if preview_player.playing:
         target=maxf(target,28. if preview_key in TRACKS else 5.)
     duck=move_toward(duck,target,dt*(95. if duck<target else 21.))
@@ -174,22 +178,10 @@ func play(key):
     if key=="alarm" and sounds.get("alarm")==null:
         return
     var now=Time.get_ticks_msec()
-    if now-last_play.get(key,-1000)<SPACING.get(key,70):
-        return
-    if key!="roll" and get_child_count()>14 and key not in PRIORITY:
-        return
     if key=="parry":
         parry_until=now+290
     elif key=="alarm":
         alarm_until=now+230
-    if key in ["parry","alarm"]:
-        quiet_until=maxi(quiet_until,now+(210 if key=="parry" else 115))
-        for stream in get_children():
-            if stream.is_in_group("routine") and stream.playing:
-                stream.set_meta("ducked",true)
-                refresh_effect(stream)
-    elif key in ["hit","orb"] and now<quiet_until:
-        return
     last_play[key]=now
     var take=key
     if key in TAKES:

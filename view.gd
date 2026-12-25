@@ -327,8 +327,8 @@ func guide():
 	panel(69,17,502,324,INK)
 	center(320,31,"별숲 원정대   /   전투 안내",GOLD,19)
 	var tips=[
-		["방향키","다음 두 방향을 미리 입력할 수 있음"],
-		["눈금","밟으면 눈금만큼 발사 · 빈칸은 1발 · 6초마다 복원"],
+		["방향키","한 번 누르면 한 칸 · 누르고 있으면 연속 이동"],
+		["눈금","같은 눈금을 각자 사용 · 내가 사용한 칸은 흐리게 표시"],
 		["Z","마력탄 적중으로 게이지를 100% 채우고 직업 스킬 사용"],
 		["빨간 칸","테두리의 시간이 다 되기 전에 안전한 칸으로 이동"],
 		["X","파란 칸에서 카운터 성공 시 본인 게이지 +8%"],
@@ -449,12 +449,17 @@ func board():
 		if cell in b.roots:
 			draw_polyline(PackedVector2Array([at+Vector2(-16,16),at+Vector2(-6,8),at+Vector2(-2,14),at+Vector2(9,6),at+Vector2(16,14)]),Color("94dc9f"),2.)
 		var count=raid.zones[cell]
-		var rolling=raid.run.rolling.get(cell,0.)
+		var available=raid.die_available(mine,cell)
+		var spent=count>0 and available==0
+		var rolling=raid.run.rolling.get(cell,0.) if not spent else 0.
 		if cell in b.cracks:
 			draw_polyline(PackedVector2Array([at+Vector2(-21,-22),at+Vector2(-3,-6),at+Vector2(-9,2),at+Vector2(19,22)]),INK,3.)
 		var dots=(MILK if risk else (GOLD if count>=5 else Color("c3b5b8")))
 		if safe:
 			dots=GREEN.lightened(.28)
+		if spent:
+			dots=Color(dots,.28)
+			box(x+5,y+35,9,2,Color("9baac9a8"))
 		if rolling>0 and count and raid.phase!="intro":
 			rolling_die(at,cell,count,rolling,dots)
 		elif not count and not risk:
@@ -465,9 +470,9 @@ func board():
 			box(pt.x-2,pt.y-1,5,3,dots)
 			box(pt.x-1,pt.y-2,3,5,dots)
 		for actor in raid.party.values():
-			if actor.cell==cell and count>0:
+			if actor.cell==cell and available>0:
 				box(x+39,y+3,10,13,INK)
-				center(x+44,y+1,count,dots,10)
+				center(x+44,y+1,available,dots,10)
 				break
 		if cell==mine.cell and mine.hp>0:
 			draw_rect(Rect2(x+1,y+1,48,46),GOLD,false,2)

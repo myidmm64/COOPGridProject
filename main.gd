@@ -166,12 +166,12 @@ func receive_frame(data:PackedByteArray):
     connecting=false
     screen="run"
 
-@rpc("authority","call_remote","unreliable",2)
+@rpc("authority","call_remote","reliable",2)
 func receive_audio(events:Array):
     for key in events:
         impact(key)
 
-# Separate reliable team cues from the high-frequency, owner-only impacts.
+# Keep party cues on a separate channel from rapid combat sound batches.
 @rpc("authority","call_remote","reliable",0)
 func team_cue(kind:String,_value:int):
     if kind=="roll":

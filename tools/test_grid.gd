@@ -30,7 +30,7 @@ func _initialize():
         r.zones[c]=k
         r.step(DT,{1:[Vector2i.ZERO,0,Vector2i.RIGHT]})
         check(p.cell==c and p.pos!=Raid.point(c),"instant step")
-        check(r.zones[c]==0 and r.bullets.size()==maxi(1,k),"consume pips")
+        check(r.zones[c]==k and r.die_available(p,c)==0 and r.bullets.size()==maxi(1,k),"consume pips")
         r.step(DT,{1:[Vector2i.ZERO,0,Vector2i.LEFT]})
         check(p.cell==c,"delay respected")
         for j in 11:

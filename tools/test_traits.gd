@@ -23,7 +23,6 @@ func _initialize():
         var index=0
         verify(p.hp==120 and p.max==120,"shared health")
         for dir in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.DOWN]:
-            r.claimed.clear()
             r.zones[p.cell+dir]=3
             for i in 12:
                 r.player_step(p,DT,[Vector2i.ZERO,0,dir if i==0 else Vector2i.ZERO])

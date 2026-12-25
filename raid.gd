@@ -46,7 +46,6 @@ var announcements=[]
 var pattern_index=0
 var core_index=0
 var deck=[]
-var claimed={}
 var rng=RandomNumberGenerator.new()
 
 static func point(cell):
@@ -156,7 +155,7 @@ func enter_fight():
         p.merge({"energy":0.,"damage":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
             "hp":MAX_HP,"max":MAX_HP,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"cutin":0.,
             "moving":false,"aim":point(cell).direction_to(CENTER),"face":1 if cell.x<Grid.CENTER.x else -1,
-            "down":0.,"pips":0,"queued":[],"previous":cell},true)
+            "down":0.,"pips":0,"queued":[],"previous":cell,"spent_dice":0},true)
 
 func state():
     return [stage, phase, party, boss, bullets, zones, effects, run, timer, clock]
@@ -229,8 +228,26 @@ func fracture():
                 private_sound(p.peer,"hurt")
     boss.cracks=[]
 
+# The roll is shared. A per-player mask tracks which faces they have used.
+static func die_bit(c:Vector2i) -> int:
+    return 1 << (c.y*Grid.AREA.size.x+c.x)
+
+func die_available(p,cell) -> int:
+    if (p.spent_dice & die_bit(cell))!=0:
+        return 0
+    return zones.get(cell,0)
+
+func pattern_face(cell) -> int:
+    for p in party.values():
+        if p.hp>0 and die_available(p,cell)>0:
+            return zones[cell]
+    return 0
+
 func set_die(c,value):
     zones[c]=value
+    var bit=die_bit(c)
+    for p in party.values():
+        p.spent_dice&=~bit
     run.rolling[c]=.52+.014*(c.x+c.y)
     event("roll")
 
@@ -238,11 +255,12 @@ func restore():
     for c in run.holes:
         zones[c]=0
     run.holes=[]
+    var used_mask=0
+    for p in party.values():
+        used_mask|=p.spent_dice
     for c in zones:
-        if zones[c]==0:
-            zones[c]=rng.randi_range(1,6)
-            event("roll")
-            run.rolling[c]=.52+.014*(c.x+c.y)
+        if zones[c]==0 or (used_mask & die_bit(c))!=0:
+            set_die(c,rng.randi_range(1,6))
     run.refresh=6.
 
 func shoot(p,count,power,skill=false):
@@ -259,11 +277,9 @@ func shoot(p,count,power,skill=false):
         private_sound(p.peer,"orb")
 
 func arrive(p):
-    p.pips=claimed.get(p.cell,zones[p.cell])
-    claimed[p.cell]=p.pips
+    p.pips=die_available(p,p.cell)
+    p.spent_dice|=die_bit(p.cell)
     shoot(p,maxi(1,p.pips),SHOT_POWER)
-    zones[p.cell]=0
-    run.rolling.erase(p.cell)
 
 func skill(p):
     if p.energy<100:
@@ -278,10 +294,8 @@ func skill(p):
         2:
             shoot(p,1,330,true)
             for c in zones:
-                if beside(p.cell,c) and not zones[c]:
-                    zones[c]=rng.randi_range(1,6)
-                    event("roll")
-                    run.rolling[c]=.52+.014*(c.x+c.y)
+                if beside(p.cell,c) and die_available(p,c)==0:
+                    set_die(c,rng.randi_range(1,6))
         3:
             shoot(p,1,125,true)
             boss.song=maxf(boss.song,9.)
@@ -417,7 +431,7 @@ func bot_direction(p):
         var c=p.cell+d
         if not can_enter(c) or (urgent or boss.mode=="counter") and c in boss.hazard:
             continue
-        var score=zones[c]+rng.randf_range(0.,[5.,2.,.35][p.bot_level])
+        var score=die_available(p,c)+rng.randf_range(0.,[5.,2.,.35][p.bot_level])
         if c in taken:
             score-=3.
         if c==p.previous:
@@ -529,7 +543,6 @@ func step(dt,commands):
         effects[i][4]-=dt
         if effects[i][4]<=0:
             effects.remove_at(i)
-    claimed.clear()
     for p in party.values():
         player_step(p,dt,commands.get(p.peer,[Vector2i.ZERO,0,Vector2i.ZERO]))
     advance_bullets(dt)

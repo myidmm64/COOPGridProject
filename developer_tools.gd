@@ -1,5 +1,6 @@
 extends CanvasLayer
 
+const Defaults=preload("res://tuning_defaults.gd")
 const SETTINGS_PATH="user://developer-overrides.cfg"
 const AI_NOTE="멀티플레이 이동은 방장의 설정을 사용합니다. 음량과 경고음은 내 기기에만 적용됩니다."
 const MOVEMENT=[
@@ -65,16 +66,16 @@ func changed():
 
 func apply_movement():
     var r=game.raid
-    r.step_interval=clampf(float(config.get_value("movement","step",r.STEP)),.08,.45)
-    r.glide_duration=clampf(float(config.get_value("movement","glide",r.GLIDE)),.03,.45)
-    r.buffer_slots=clampi(int(config.get_value("movement","buffer",r.INPUT_BUFFER)),0,r.MAX_INPUT_BUFFER)
-    r.motion_curve=clampi(int(config.get_value("movement","curve",0)),0,2)
+    r.step_interval=clampf(float(config.get_value("movement","step",Defaults.MOVEMENT["step"])),.08,.45)
+    r.glide_duration=clampf(float(config.get_value("movement","glide",Defaults.MOVEMENT["glide"])),.03,.45)
+    r.buffer_slots=clampi(int(config.get_value("movement","buffer",Defaults.MOVEMENT["buffer"])),0,r.MAX_INPUT_BUFFER)
+    r.motion_curve=clampi(int(config.get_value("movement","curve",Defaults.MOVEMENT["curve"])),0,2)
 
 func apply_audio():
     for pair in CHANNELS:
         var key=pair[0]
-        game.sound.set_volume_override(key,clampi(int(config.get_value("volume",key,100)),0,150))
-    game.sound.set_alarm_choice(clampi(int(config.get_value("audio","alarm",1)),0,ALARMS.size()-1))
+        game.sound.set_volume_override(key,clampi(int(config.get_value("volume",key,Defaults.VOLUME.get(key,100))),0,150))
+    game.sound.set_alarm_choice(clampi(int(config.get_value("audio","alarm",Defaults.ALARM)),0,ALARMS.size()-1))
 
 func text_label(text_value,size=16):
     var node=Label.new()
@@ -136,7 +137,7 @@ func build_panel():
     var motion=make_list(tabs,"이동")
     for spec in MOVEMENT:
         var id=spec[0]
-        var default_value={"step":game.raid.STEP,"glide":game.raid.GLIDE,"buffer":game.raid.INPUT_BUFFER}[id]
+        var default_value=Defaults.MOVEMENT[id]
         add_slider(motion,spec[1],spec[2],spec[3],spec[4],config.get_value("movement",id,default_value), "칸" if id=="buffer" else "초",set_motion.bind(id))
     var curve=OptionButton.new()
     curve.focus_mode=Control.FOCUS_NONE
@@ -144,7 +145,7 @@ func build_panel():
         curve.add_item(title_value)
     motion.add_child(text_label("이동 보간 곡선"))
     motion.add_child(curve)
-    curve.select(clampi(int(config.get_value("movement","curve",0)),0,2))
+    curve.select(clampi(int(config.get_value("movement","curve",Defaults.MOVEMENT["curve"])),0,2))
     curve.item_selected.connect(set_motion.bind("curve"))
     var audio=make_list(tabs,"사운드")
     var row=HBoxContainer.new()
@@ -161,8 +162,8 @@ func build_panel():
     for pair in CHANNELS:
         var key=pair[0]
         var listen=Callable() if key in ["master","bgm","sfx"] else game.sound.preview.bind(key)
-        add_slider(audio,pair[1],0.,150.,1.,config.get_value("volume",key,100),"%",set_volume.bind(key),listen)
-    status=text_label("개인 설정 · 기본값 대비 100%",14)
+        add_slider(audio,pair[1],0.,150.,1.,config.get_value("volume",key,Defaults.VOLUME.get(key,100)),"%",set_volume.bind(key),listen)
+    status=text_label("개인 조정값은 자동 저장됩니다",14)
     layout.add_child(status)
 
 func add_slider(parent,title_text,minimum,maximum,step,current,unit,callback,listen=Callable()):
