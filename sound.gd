@@ -1,9 +1,9 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"parry":-3,"strike":-9,"heavy":-10,"dice":-6,"vstar":-4,"vsong":-5,"blade":-20,"arrow":-18,"orb":-23,"bell":-10,"hit":-24,"counter":-5,
-    "roll":-10,"hurt":-8,"alarm":-12,"ult":-8,"volley":-9,"nova":-12,"chorus":-13,
-    "clear":-8,"select":-12}
+const GAIN={"parry":-2,"strike":-13,"heavy":-15,"dice":-6,"vstar":-4,"vsong":-5,
+    "blade":-23,"orb":-26,"bell":-13,"counter":-7,"hurt":-9,"alarm":-19,
+    "ult":-7,"volley":-11,"nova":-16,"chorus":-18,"clear":-9,"select":-17}
 const SPACING={"hit":86,"bell":290,"orb":220,"ult":500,
     "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":240}
 # Alternate takes on a shared event clock. Do not use the raid RNG here.
@@ -79,8 +79,9 @@ func _ready():
     voice=AudioStreamPlayer.new()
     add_child(voice)
     voice.finished.connect(_voice_finished)
+    var bank=preload("res://audio/combat.res")
     for key in GAIN:
-        sounds[key]=load("res://audio/%s.wav"%key)
+        sounds[key]=bank.get_meta(key) if bank.has_meta(key) else load("res://audio/%s.wav"%key)
     for name_key in TRACKS:
         var theme=load("res://audio/%s.wav"%name_key)
         theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
@@ -108,7 +109,7 @@ func _process(dt):
         decks[1-active].stop()
 
 func play(key):
-    if not enabled or not sounds.has(key):
+    if not enabled or (not sounds.has(key) and not TAKES.has(key)):
         return
     var now=Time.get_ticks_msec()
     if now-last_play.get(key,-1000)<SPACING.get(key,70):
