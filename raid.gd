@@ -59,7 +59,7 @@ static func point(cell):
 
 func add_player(id,role,display_name=""):
     var label=display_name.strip_edges().replace("\n"," ").replace("\r"," ").left(20)
-    party[id]={"name":label,"role":role,"peer":id,"slot":party.size(),"bot_level":1,"ready":id<0,"total":0,"counters":0,"rescues":0}
+    party[id]={"garden":garden_spawn(party.size()),"name":label,"role":role,"peer":id,"slot":party.size(),"bot_level":1,"ready":id<0,"total":0,"counters":0,"rescues":0}
 
 func add_bots(count: int, roles: Array=[], levels: Array=[]):
     var used_roles=[]
@@ -79,6 +79,21 @@ func add_bots(count: int, roles: Array=[], levels: Array=[]):
         add_player(id,role)
         used_roles.append(role)
         party[id].bot_level=clampi(int(levels[slot]),0,2) if slot<levels.size() else 1
+
+static func garden_spawn(slot):
+    return Vector2(107+94*slot,244)
+
+static func shrine(pos):
+    for i in 4:
+        if pos.distance_to(Vector2(107+94*i,177))<40:
+            return i
+    return -1
+
+func garden_step(dt,commands):
+    for p in party.values():
+        var dir=commands.get(p.peer,[Vector2i.ZERO])[0]
+        if not p.ready:
+            p.garden=(p.garden+Vector2(dir)*dt*164.).clamp(Vector2(52,178),Vector2(581,271))
 
 func configure(id,role,ready):
     if phase!="lobby" or not party.has(id) or role<0 or role>=ROLES.size():
@@ -102,6 +117,7 @@ func regroup():
     var slot=0
     for p in party.values():
         p.slot=slot
+        p.garden=garden_spawn(slot)
         p.ready=false
         slot+=1
 
@@ -606,6 +622,9 @@ func award_loot():
     timer=REPORT_TIME
 
 func step(dt,commands):
+    if phase=="lobby":
+        garden_step(dt,commands)
+        return
     if phase=="loot":
         for p in party.values():
             player_step(p,dt,commands.get(p.peer,[Vector2i.ZERO,0,[]]))

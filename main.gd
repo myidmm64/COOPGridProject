@@ -47,6 +47,7 @@ func to_title():
     input_by_id.clear()
     me=1
     screen="title"
+    last_dir=Vector2i.ZERO
     help=false
     tapped=[]
     pending=0
@@ -206,7 +207,7 @@ func dispatch_audio():
 @rpc("any_peer","call_remote","reliable")
 func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
     var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or raid.phase not in ["battle","loot","report"] or raid.run.round!=round_id:
+    if me!=1 or not raid.party.has(id) or raid.phase not in ["lobby","battle","loot","report"] or raid.run.round!=round_id:
         return
     if move!=Vector2i.ZERO and move not in Raid.Grid.DIR:
         return
@@ -426,10 +427,13 @@ func _input(e):
                 return
         if screen=="run" and raid.phase not in ["battle","loot","report"] and not help and not confirm_leave:
             if raid.phase=="lobby":
-                if e.keycode in [KEY_LEFT,KEY_RIGHT]:
-                    activate("class_prev" if e.keycode==KEY_LEFT else "class_next")
-                elif e.keycode in [KEY_ENTER,KEY_Z]:
-                    activate("ready")
+                if e.keycode in [KEY_ENTER,KEY_Z]:
+                    var player=raid.party[me]
+                    var near=Raid.shrine(player.garden)
+                    if player.ready or player.garden.x>=463 or e.keycode==KEY_ENTER:
+                        activate("ready")
+                    elif near>=0:
+                        activate("role"+str(near))
                 elif e.keycode in range(KEY_1,KEY_5):
                     activate("role"+str(e.keycode-KEY_1))
             elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory"]:
@@ -481,11 +485,11 @@ func _physics_process(dt):
         return
     sync_left-=dt
     var command=[Vector2i.ZERO,0,[]]
-    if raid.phase in ["battle","loot","report"] and not (confirm_leave or help or ui_lock):
+    if raid.phase in ["lobby","battle","loot","report"] and not (confirm_leave or help or ui_lock or bot_setup_open or (raid.phase=="lobby" and developer_tools.open())):
         command=controls()
     if me!=1:
         advance_flight(dt)
-        if raid.phase in ["battle","loot","report"] and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
+        if raid.phase in ["lobby","battle","loot","report"] and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
             command_remote.rpc_id(1,raid.run.round,command[0],command[1],command[2])
             last_dir=command[0]
         pending=0
@@ -495,6 +499,7 @@ func _physics_process(dt):
         return
     if raid.phase=="lobby" and raid.prepared() and not bot_setup_open:
         begin_run(chosen)
+        command=[Vector2i.ZERO,0,[]]
     if freeze>0:
         freeze-=dt
     else:
