@@ -2,6 +2,7 @@ extends SceneTree
 const Raid=preload("res://raid.gd")
 const Flight=preload("res://flight.gd")
 const DT=1./60.
+const IDLE=[Vector2i.ZERO,0,Vector2i.ZERO]
 var failed=false
 var checks=0
 func verify(ok,what):
@@ -11,6 +12,7 @@ func verify(ok,what):
         push_error(what)
 
 func _initialize():
+    var reference=[]
     for role in 4:
         var r=Raid.new()
         r.add_player(1,role)
@@ -18,64 +20,42 @@ func _initialize():
         r.step(2.,{})
         var p=r.party[1]
         var pilot=Flight.new()
-        var expected=1
-        for dir in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.DOWN]:
-            if dir.x:
-                expected=dir.x
-            for i in 18:
+        var index=0
+        verify(p.hp==120 and p.max==120,"shared health")
+        for dir in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.DOWN]:
+            r.claimed.clear()
+            r.zones[p.cell+dir]=3
+            for i in 12:
                 r.player_step(p,DT,[Vector2i.ZERO,0,dir if i==0 else Vector2i.ZERO])
                 pilot.advance(p,DT)
-                verify(pilot.facing==expected,"step, shot and recovery face")
+                var sample=[p.pos,p.cell,p.walk,p.delay,p.moving,pilot.phase,pilot.frame,pilot.glide]
+                if role==0:
+                    reference.append(sample)
+                else:
+                    verify(reference[index]==sample,"matched motion at "+str(index))
+                index+=1
+                var expected=1 if p.pos.x<=r.boss.pos.x else -1
+                verify(pilot.facing==expected,"retreat, crossing and vertical")
+            verify(r.bullets.size()==3 and r.bullets.all(func(b):return b[2]==12),"common shots")
+            r.advance_bullets(1.)
+        verify(p.energy==30 and p.damage==288,"common charge")
+        for dx in [160,0,-160,0,160]:
+            r.boss.pos=p.pos+Vector2(dx,100)
+            var last=p.face
+            r.player_step(p,DT,IDLE)
             var copy=Raid.new()
             copy.read_state(bytes_to_var(var_to_bytes(r.state())))
             var remote=Flight.new()
             remote.advance(copy.party[1],DT)
-            verify(remote.facing==expected,"snapshot face")
-        verify(not pilot.flying,"idle recovery")
-        r.bullets.clear()
-        r.claimed.clear()
-        match role:
-            0:
-                p.previous=r.boss.cell+Vector2i.LEFT*2
-                p.cell=p.previous+Vector2i.RIGHT
-                r.arrive(p)
-                verify(p.close_in and r.bullets[0][2]==16,"lunge")
-                p.previous=p.cell
-                r.bullets.clear()
-                r.arrive(p)
-                verify(not p.close_in and r.bullets[0][2]==14,"adjacent")
-            1:
-                p.cell=Vector2i(1,1)
-                p.line=0
-                p.shots=0
-                for i in 3:
-                    r.zones[p.cell+Vector2i.RIGHT]=1
-                    p.delay=0.
-                    r.player_step(p,DT,[Vector2i.RIGHT,0,Vector2i.ZERO])
-                verify(p.line==3 and r.bullets[-1][2]==24,"third arrow, straight bonus")
-                p.delay=0.
-                r.player_step(p,DT,[Vector2i.DOWN,0,Vector2i.ZERO])
-                verify(p.line==1,"turn resets")
-            2:
-                p.stored=0
-                r.zones[p.cell]=6
-                r.arrive(p)
-                r.claimed.clear()
-                r.arrive(p)
-                verify(p.stored==6 and p.pips==0,"blank preserves best")
-            3:
-                verify(p.beats==0 and r.boss.rhythm==1.,"fourth beat")
-                r.boss.song=3.
-                r.shoot(p,1,100,true)
-                r.advance_bullets(1.)
-                verify(p.damage==130,"no stacked anthems")
+            verify(remote.facing==(signi(dx) if dx else last),"stationary and network orientation")
+        r.boss.hazard=[p.cell]
+        r.boss.mode="counter"
+        r.counter(p)
+        verify(p.energy==38 and p.cd[1]==5. and r.boss.song==0,"common counter")
         p.energy=100.
         r.skill(p)
-        pilot.advance(p,DT)
-        verify(pilot.facing==expected and Raid.CAST_SOUND[role] in r.events,"cast")
-        if role==2:
-            verify(p.stored==0 and r.bullets[-1][2]==342,"release stored six")
-        r.start(0)
-        verify(p.line==0 and p.stored==0 and p.beats==0 and not p.close_in,"reset")
-    print(checks," trait and facing checks, failed=",failed)
+        verify(p.energy==0 and Raid.CAST_SOUND[role] in r.events,"skill")
+        verify(r.bullets.size()==[1,18,1,1][role] and r.bullets[0][2]==[240,24,330,125][role],"skill payload")
+        verify((r.boss.song>0)==(role==3),"song only on support skill")
+    print(checks," facing, parity and skill checks, failed=",failed)
     quit(1 if failed else 0)

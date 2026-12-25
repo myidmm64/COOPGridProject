@@ -8,11 +8,13 @@ const ROLES=["전사","궁수","마법사","서포터"]
 const SKILLS=[
     ["파성 참격","강타와 추가 무력화"],
     ["유성 연사","고속 화살 18발 발사"],
-    ["별의 폭발","저장한 눈금으로 폭발 · 빈칸 복원"],
+    ["별의 폭발","별빛 폭발 · 주변 빈칸 복원"],
     ["새벽의 합창","9초간 팀 피해 +30%"]]
 const NAMES = ["용광로의 수호자 · 브론","달빛 나방 · 루네"]
 const SPAWN=[Vector2i(2,2),Vector2i(8,2),Vector2i(3,3),Vector2i(7,3)]
 const CENTER=Vector2(480,273)
+const MAX_HP=120
+const SHOT_POWER=12
 const STEP=.20
 const GLIDE=.145
 const INTRO=1.9
@@ -122,15 +124,13 @@ func enter_fight():
         run.rolling[c]=.52+.014*(c.x+c.y)
     var life=roundi((8900+stage*1600)*(1.+1.08*(party.size()-1))*[.8,1.,1.17][run.difficulty])
     boss={"cell":Grid.CENTER,"cracks":[],"pos":CENTER,"hp":life,"max":life,"stun":0.,"beat":0,"kind":0,"side":0,
-        "elapsed":0.,"flash":0.,"song":0.,"rhythm":0.,"slam":0.,"impact":[]}
+        "elapsed":0.,"flash":0.,"song":0.,"slam":0.,"impact":[]}
     Mechanics.rest(boss,1.3)
     for p in party.values():
         var cell=SPAWN[p.slot]
-        var hp=[146,112,105,120][p.role]
-        p.merge({"energy":0.,"damage":0,"shots":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
-            "hp":hp,"max":hp,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"swing":0.,"cutin":0.,
+        p.merge({"energy":0.,"damage":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
+            "hp":MAX_HP,"max":MAX_HP,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"cutin":0.,
             "moving":false,"aim":point(cell).direction_to(CENTER),"face":1 if cell.x<Grid.CENTER.x else -1,
-            "line":0,"stored":0,"beats":0,"close_in":false,
             "down":0.,"pips":0,"queued":Vector2i.ZERO,"previous":cell},true)
 
 func state():
@@ -158,11 +158,11 @@ func event(kind):
         events.append(kind)
 
 
-const TRAITS=[
-    ["인접 공격 +40% · 진입 시 +60%","거리 벌린 뒤 다시 붙어 강타"],
-    ["세 번째 탄마다 피해 2배","같은 방향 3칸째부터 피해 +20%"],
-    ["빈칸 적중 시 충전량 3배","스킬 사용 전까지 최고 눈금 저장"],
-    ["4걸음마다 1초간 팀 피해 +10%","카운터 성공 시 3초간 합창"]]
+const SKILL_INFO=[
+    ["강타 240 · 무력화 추가","보스의 무력화 직전에 사용"],
+    ["18발 연사 · 한 발당 피해 24","무력화 중 집중 공격"],
+    ["폭발 피해 330","인접한 빈칸의 눈금을 다시 굴림"],
+    ["빛의 탄환 125 · 피해 증가 30%","9초간 파티 전체에 적용"]]
 const CAST_SOUND=["ult","volley","nova","chorus"]
 
 func chase(cell,goal):
@@ -212,38 +212,17 @@ func shoot(p,count,power,skill=false):
     for i in count:
         var delay=.035*i
         var length=.22+origin.distance_to(enemy.pos)*.00047
-        var amount=power
-        if not skill:
-            p.shots+=1
-            if p.role==0 and beside(p.cell,enemy.cell):
-                amount*=1.6 if p.close_in else 1.4
-            if p.role==1 and p.line>=3:
-                amount*=1.2
-            if p.role==1 and p.shots%3==0:
-                amount*=2
-        bullets.append([origin,p.peer,amount,-delay,length,(i-(count-1)*.5)*14,skill,p.role,enemy.pos,p.pips,origin,origin])
+        bullets.append([origin,p.peer,power,-delay,length,(i-(count-1)*.5)*14,skill,p.role,enemy.pos,p.pips,origin,origin])
     if skill:
         p.cutin=1.35
         event(CAST_SOUND[p.role])
     else:
-        p.swing=.17
-        event(["blade","arrow","orb","bell"][p.role])
+        event("orb")
 
 func arrive(p):
     p.pips=claimed.get(p.cell,zones[p.cell])
     claimed[p.cell]=p.pips
-    match p.role:
-        0:
-            p.close_in=beside(p.cell,boss.cell) and not beside(p.previous,boss.cell)
-        1:
-            p.line=mini(3,p.line+1) if p.aim==Vector2(p.cell-p.previous) else 1
-        2:
-            p.stored=maxi(p.stored,p.pips)
-        3:
-            p.beats=(p.beats+1)%4
-            if p.beats==0:
-                boss.rhythm=1.
-    shoot(p,maxi(1,p.pips),10)
+    shoot(p,maxi(1,p.pips),SHOT_POWER)
     zones[p.cell]=0
     run.rolling.erase(p.cell)
 
@@ -258,8 +237,7 @@ func skill(p):
                 boss.stun=minf(100,boss.stun+20./party.size())
         1: shoot(p,18,24,true)
         2:
-            shoot(p,1,150+32*maxi(1,p.stored),true)
-            p.stored=0
+            shoot(p,1,330,true)
             for c in zones:
                 if beside(p.cell,c) and not zones[c]:
                     zones[c]=rng.randi_range(1,6)
@@ -277,8 +255,6 @@ func counter(p):
         Mechanics.rest(boss,1.05)
         restore()
         p.blocks+=1
-        if p.role==3:
-            boss.song=maxf(boss.song,3.)
         p.energy=minf(100,p.energy+8.)
         var label=p.name if p.name!="" else "P%d %s"%[p.slot+1,ROLES[p.role]]
         fx(p.pos,"counter_success",Color.WHITE,label,1.1)
@@ -309,8 +285,6 @@ func advance_bullets(dt):
             scale*=1.8
         if boss.song>0:
             scale*=1.3
-        elif boss.rhythm>0:
-            scale*=1.1
         var floor_hp=1 if boss.mode=="core" else 0
         var hit=mini(enemy.hp-floor_hp,roundi(shot[2]*scale))
         boss.hp-=hit
@@ -318,7 +292,7 @@ func advance_bullets(dt):
         event("hit")
         boss.flash=.07
         if not shot[6]:
-            p.energy=minf(100,p.energy+1.25*(3 if p.role==2 and shot[9]==0 else 1))
+            p.energy=minf(100,p.energy+1.25)
             if boss.mode!="groggy":
                 boss.stun=minf(100,boss.stun+.066/party.size())
         fx(enemy.pos+(shot[0]-enemy.pos).normalized()*24,"hit",Color.WHITE,hit,.30,Vector2.ZERO,p.peer,shot[6])
@@ -370,7 +344,7 @@ func bot_direction(p):
 
 func player_step(p,dt,cmd):
     p.cd[1]=maxf(0,p.cd[1]-dt)
-    for key in ["flash","swing","cast","cutin"]:
+    for key in ["flash","cast","cutin"]:
         p[key]=maxf(0,p[key]-dt)
     if p.hp<=0:
         p.moving=false
@@ -400,8 +374,6 @@ func player_step(p,dt,cmd):
             p.moving=true
             p.walk=0.
             p.from=p.pos
-            if dir.x!=0:
-                p.face=dir.x
             arrive(p)
             p.aim=Vector2(dir)
     if buttons&2:
@@ -412,6 +384,11 @@ func player_step(p,dt,cmd):
         p.walk+=dt
         p.pos=p.from.lerp(point(p.cell),smoothstep(0.,GLIDE,p.walk))
         p.moving=p.walk<GLIDE
+    # Follow the visible boss, including when only the boss moves.
+    # Keep the last side on vertical alignment, ignoring subpixel lerp noise.
+    var dx=boss.pos.x-p.pos.x
+    if absf(dx)>.5:
+        p.face=signi(roundi(dx))
 
 func step(dt,commands):
     if phase=="intro":
@@ -446,7 +423,7 @@ func step(dt,commands):
     boss.pos=boss.pos.lerp(point(boss.cell),minf(1.,dt*14))
     clock+=dt
     boss.elapsed=clock
-    for key in ["song","rhythm","flash","slam"]:
+    for key in ["song","flash","slam"]:
         boss[key]=maxf(0,boss[key]-dt)
     for i in range(effects.size()-1,-1,-1):
         effects[i][4]-=dt

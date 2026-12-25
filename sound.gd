@@ -1,11 +1,16 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"blade":-18,"arrow":-14,"orb":-22,"bell":-18,"hit":-22,"counter":-6,
-    "roll":-9,"hurt":-11,"alarm":-15,"ult":-12,"volley":-8,"nova":-8,"chorus":-12,
-    "clear":-8,"select":-11}
-const SPACING={"hit":130,"bell":290,"orb":240,"arrow":155,"blade":190,"ult":500,
-    "volley":450,"nova":650,"chorus":850,"alarm":850,"roll":700}
+const GAIN={"blade":-20,"arrow":-18,"orb":-23,"bell":-10,"hit":-24,"counter":-5,
+    "roll":-10,"hurt":-8,"alarm":-12,"ult":-8,"volley":-9,"nova":-12,"chorus":-13,
+    "clear":-8,"select":-12}
+const SPACING={"hit":160,"bell":290,"orb":220,"ult":500,
+    "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":700}
+# Alternate takes on a shared event clock. Do not use the raid RNG here.
+const TAKES={"orb":["blade","orb","blade"],"hit":["arrow","arrow","hit","arrow"]}
+const PRIORITY=["counter","alarm","hurt","clear"]
+var counts={"orb":0,"hit":0}
+var quiet_until=0
 var sounds={}
 var last_play={}
 var track=-1
@@ -69,13 +74,27 @@ func play(key):
     var now=Time.get_ticks_msec()
     if now-last_play.get(key,-1000)<SPACING.get(key,70):
         return
-    if get_child_count()>17 and key not in ["alarm","counter","hurt","clear"]:
+    if get_child_count()>13 and key not in PRIORITY:
+        return
+    if key in PRIORITY:
+        quiet_until=now+330
+        for stream in get_children():
+            if stream.is_in_group("routine") and stream.playing:
+                stream.volume_db=minf(-31.,stream.volume_db)
+    elif key in TAKES and now<quiet_until:
         return
     last_play[key]=now
+    var take=key
+    if key in TAKES:
+        take=TAKES[key][counts[key]%TAKES[key].size()]
+        counts[key]+=1
     var player=AudioStreamPlayer.new()
     add_child(player)
-    player.stream=sounds[key]
-    player.volume_db=GAIN[key]
+    if key in TAKES:
+        player.add_to_group("routine")
+        player.pitch_scale=[1.,.96,1.025,.935,1.01][counts[key]%5]
+    player.stream=sounds[take]
+    player.volume_db=GAIN[take]
     player.finished.connect(player.queue_free)
     player.play()
 

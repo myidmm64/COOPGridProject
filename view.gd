@@ -14,7 +14,6 @@ const BLUE=Color("89c7ed")
 const PINK=Color("e4a1b4")
 const RED=Color("ed667b")
 const CLASS=[Color("ff9174"),Color("8be3bc"),Color("c8b5ff"),Color("ffa8c6")]
-const LABELS=["참격 · 무력화","화살 · 연타","눈금 · 폭발","노래 · 증폭"]
 var raid=Raid.new()
 var art=Atlas.new()
 var sound=Audio.new()
@@ -222,9 +221,9 @@ func title_screen():
 	text_at(68,218,Raid.SKILLS[selected][0],col,13)
 	text_at(68,236,Raid.SKILLS[selected][1],MILK,11)
 	box(273,220,1,31,LINE)
-	text_at(289,220,"고유 특성",GOLD,11)
-	text_at(362,218,Raid.TRAITS[selected][0],MILK,11)
-	text_at(362,235,Raid.TRAITS[selected][1],MILK,11)
+	text_at(289,220,"스킬 효과",GOLD,11)
+	text_at(362,218,Raid.SKILL_INFO[selected][0],MILK,11)
+	text_at(362,235,Raid.SKILL_INFO[selected][1],MILK,11)
 	if message!="":
 		center(320,258,message,RED,10)
 	button(22,272,245,28,"보스 순서    "+Raid.SHORT[chosen]+"  →  "+Raid.SHORT[1-chosen]+"    ›","boss_next")
@@ -468,29 +467,12 @@ func boss_art():
 	if b.mode=="counter":
 		sprite(art.spells[8],b.pos+Vector2(Raid.Grid.DIR[b.side])*75,1.5)
 
-func wake(role,pos,dir,power):
-	var c=Color(CLASS[role],power*.78)
-	var q=pos-dir*19+Vector2(0,6)
+func wake(pos,dir,power):
 	var side=dir.orthogonal()
-	match role:
-		0:
-			for h in [-6,3]:
-				var start=q+side*h
-				draw_line(start,start-dir*(23 if h==3 else 14)*power,c,2)
-		1:
-			for i in 3:
-				var pt=q-dir*i*7
-				draw_line(pt,pt-dir*5+side*4,c,1.6)
-				draw_line(pt,pt-dir*5-side*4,c,1.6)
-		2:
-			for i in 3:
-				spark(q-dir*i*9+side*round(5.*sin(anim*9.+i*2.)),c,4-i)
-		3:
-			for i in 2:
-				var at=q-dir*i*14+side*(4 if i else -4)
-				draw_circle(at,2.8,c)
-				draw_line(at+Vector2(2,0),at+Vector2(2,-8),c,1.6)
-				draw_line(at+Vector2(2,-8),at+Vector2(6,-6),c,1.6)
+	var tail=pos-dir*17+Vector2(0,6)
+	for i in [-1,1]:
+		var start=tail+side*i*5
+		draw_line(start,start-dir*14*power,Color(BLUE,power*.53),1.5)
 
 func combatants():
 	for id in raid.party:
@@ -529,7 +511,7 @@ func particles():
 			continue
 		var at=shot[10]
 		var norm=shot[11].direction_to(at)
-		var c=CLASS[shot[7]]
+		var c=CLASS[shot[7]] if shot[6] else BLUE
 		var a=1. if shot[1]==me else ALLY_OPACITY
 		var size=5 if shot[6] else 2.8
 		var past=at-norm*minf(17,shot[0].distance_to(at))
@@ -537,22 +519,9 @@ func particles():
 		if shot[6]:
 			sprite(art.spells[4+shot[7]],at,PLAYER_SCALE,false,Color(1,1,1,a),norm.angle() if shot[7]<2 else 0.)
 		else:
-			var side=norm.orthogonal()
-			var ink=Color(c,a)
-			var core=Color(MILK,a)
-			match shot[7]:
-				0:
-					draw_line(at-side*5-norm*6,at,ink,3)
-					draw_line(at,at+side*5-norm*6,core,2)
-				1:
-					draw_line(at-norm*13,at,ink,2)
-					draw_line(at-norm*4,at,core,3)
-				2:
-					draw_circle(at,5,Color(c,a*.36))
-					spark(at,core,4)
-				3:
-					draw_circle(at,3,ink)
-					draw_line(at+Vector2(2,0),at+Vector2(2,-6),core,1.6)
+			draw_circle(at,4,Color(c,a*.43))
+			draw_circle(at,2.6,Color(c,a))
+			spark(at,Color(MILK,a),2)
 	for e in raid.effects:
 		var t=1.-e[4]/e[5]
 		if e[1]=="guard" or e[1]=="rescue":
@@ -561,7 +530,7 @@ func particles():
 		if e[1]!="hit":
 			continue
 		var alpha=1. if e[8]==me else ALLY_OPACITY
-		var role=raid.party[e[8]].role if raid.party.has(e[8]) else 1
+		var role=raid.party[e[8]].role if e[7] and raid.party.has(e[8]) else 1
 		sprite(art.burst(role,t),e[0],1.5 if e[7] else .75,false,Color(1,1,1,alpha))
 		if e[7] and e[8]==me:
 			center(e[0].x,e[0].y-32-t*34,e[3],GOLD,17)
@@ -604,29 +573,6 @@ func cutins():
 		draw_polygon(points,PackedColorArray([Color.WHITE]),uv,PORTRAITS)
 		index+=1
 
-func trait_badge(p,b):
-	var status=""
-	var ratio=0.
-	match p.role:
-		0:
-			var near=raid.beside(p.cell,b.cell)
-			var lunge=p.close_in and p.swing>0 and near
-			status="돌입  +60%" if lunge else ("근접  +40%" if near else "돌입 대기")
-			ratio=1. if lunge else (.67 if near else 0.)
-		1:
-			status="직선 연사  +20%" if p.line==3 else "직선 연사  %d / 3"%p.line
-			ratio=p.line/3.
-		2:
-			status="별 저장  %d / 6"%p.stored
-			ratio=p.stored/6.
-		3:
-			status="합창  +30%" if b.song>0 else ("박자  +10%" if b.rhythm>0 else "박자  %d / 4"%p.beats)
-			ratio=1. if b.song>0 or b.rhythm>0 else p.beats/4.
-	var c=CLASS[p.role]
-	panel(266,322,104,28,INK,c.darkened(.38))
-	center(318,324,status,c,10)
-	bar(273,342,90,4,ratio,c)
-
 func hud():
 	var b=raid.boss
 	var p=raid.party[me]
@@ -648,10 +594,9 @@ func hud():
 		center(320,36,b.hint,BLUE if b.mode=="counter" else GOLD,10 if b.hint.length()>23 else 11)
 	if b.hint=="" and not b.hazard.is_empty():
 		bar(230,39,180,5,b.time/b.length,RED)
-	if b.song>0 or b.rhythm>0:
+	if b.song>0:
 		box(132,34,49,18,INK)
-		center(156,35,"♪ %.1f"%b.song if b.song>0 else "♪ +10%",GREEN,10)
-	trait_badge(p,b)
+		center(156,35,"♪ %.1f"%b.song,GREEN,10)
 	var role_color=CLASS[p.role]
 	panel(30,315,233,41,Color("17152aee"),role_color.darkened(.2))
 	portrait(p.role,Vector2(50,335))
