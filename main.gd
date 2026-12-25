@@ -174,6 +174,7 @@ func team_cue(kind:String,_value:int):
 func dispatch_audio():
     if "roll" in raid.events:
         raid.events.erase("roll")
+        raid.events.erase("alarm")
         raid.announcements.append(["roll",0])
     if not raid.events.is_empty():
         receive_audio(raid.events)
@@ -280,6 +281,10 @@ func activate(action):
                 DisplayServer.clipboard_set(str(steam_room.lobby_id))
                 message="Steam 로비 ID를 복사했습니다."
             "start": begin_run(chosen)
+            "continue_raid":
+                if me==1:
+                    raid.continue_raid()
+                    dirty=true
             "retry":
                 if me==1 and raid.phase=="defeat":
                     raid.retry()
@@ -294,8 +299,8 @@ func activate(action):
                     dirty=true
                     buttons.clear()
             "again": begin_run(raid.run.first)
-            "boss_prev": chosen=posmod(chosen-1,2)
-            "boss_next": chosen=(chosen+1)%2
+            "boss_prev": chosen=posmod(chosen-1,Raid.BOSS_COUNT)
+            "boss_next": chosen=(chosen+1)%Raid.BOSS_COUNT
             "leave": to_title()
             "resume": confirm_leave=false
             "mute": sound.enabled=not sound.enabled
@@ -361,8 +366,8 @@ func _input(e):
                     activate("class_prev" if e.keycode==KEY_LEFT else "class_next")
                 elif e.keycode in [KEY_ENTER,KEY_Z]:
                     activate("start" if me==1 else "ready")
-            elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory"]:
-                activate("retry" if raid.phase=="defeat" else "again")
+            elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory","report"]:
+                activate("continue_raid" if raid.phase=="report" else ("retry" if raid.phase=="defeat" else "again"))
             return
     if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 
@@ -395,7 +400,7 @@ func _process(_dt):
     steam_room.poll()
 
 func _physics_process(dt):
-    sound.select_score(raid.stage if screen=="run" and raid.phase in ["intro","battle","clear"] else 2)
+    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["intro","battle","clear"] else 2)
     anim+=dt
     shake=maxf(0,shake-32*dt)
     queue_redraw()

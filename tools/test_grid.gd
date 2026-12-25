@@ -59,7 +59,11 @@ func _initialize():
     r.step(DT,{})
     check(r.phase=="clear","clear animation")
     r.step(3.,{})
-    check(r.phase=="intro" and r.stage==1 and p.counters==1,"direct next")
+    check(r.phase=="report" and r.stage==0,"per-boss report")
+    r.step(8.,{})
+    check(r.phase=="report" and r.stage==0,"report waits for host")
+    r.continue_raid()
+    check(r.phase=="intro" and r.stage==1 and p.counters==1 and p.damage==0,"continue resets encounter stats")
     r.step(2.,{})
     p.hp=0
     q.hp=0
@@ -80,8 +84,10 @@ func _initialize():
         var bursts={}
         var broken=false
         var moved=false
-        for i in 24000:
+        for i in 45000:
             r.step(DT,{})
+            if r.phase=="report":
+                r.continue_raid()
             if r.phase=="battle" and r.stage not in seen:
                 seen.append(r.stage)
             if r.boss.mode=="core":
@@ -91,9 +97,10 @@ func _initialize():
             if r.phase in ["victory","defeat"]:
                 break
         print(difficulty," ",seen," ",r.phase," ",r.run.time+r.clock)
-        check(seen==[difficulty%2,1-difficulty%2],"order")
+        var expected=range(Raid.BOSS_COUNT).map(func(i):return (difficulty%2+i)%Raid.BOSS_COUNT)
+        check(seen==expected,"order")
         check(bursts.has(5) and bursts.has(6) and moved and broken,"boss patterns")
-        check(r.phase=="victory","two bosses")
+        check(r.phase=="victory","five bosses")
         check(r.party.values().all(func(a):return a.total>0 and a.damage>0),"damage totals")
     r.regroup()
     check(r.phase=="lobby" and r.party.is_empty(),"remove bots")

@@ -34,6 +34,8 @@ static func rest(b,seconds):
     b.length=seconds
     b.hazard=[]
     b.hint=""
+    b.ward=false
+    b.roots=[]
 
 static func telegraph(r):
     var b=r.boss
@@ -70,7 +72,7 @@ static func telegraph(r):
             r.pattern_index+=1
     b.mode="wind"
     b.time=(1.18 if b.beat==0 else .87) - (.09 if b.hp<b.max*.36 else 0.)
-    b.hint=""
+    b.hint=Grid.LABELS[r.stage][b.kind] if b.kind<6 else ""
     if b.kind==7:
         b.mode="core"
         b.time=1.43 if b.beat==0 else (1.04 if r.core_index==1 else .92)
@@ -80,8 +82,17 @@ static func telegraph(r):
         b.mode="counter"
         b.time=1.48
         b.hint="파란 칸에서 X"
-    if b.kind==7 and b.beat==0:
+    if b.kind==7 and (b.beat==0 or r.stage==4):
         r.restore()
+    if b.kind==7 and r.stage==2:
+        # Odd bursts leave a visible band of thorns for the next burst.
+        b.roots=b.hazard.filter(func(c):return (c.x+c.y)%2==(b.seed+b.beat)%2) if b.beat%2==1 else []
+    if b.kind==7 and r.stage==3:
+        b.ward=true
+        b.side=(b.seed+b.beat)%Grid.DIR.size()
+    if b.kind==7 and r.stage==4:
+        b.face_threshold=4 if b.beat%2==0 else 3
+        b.hint=("행운의 눈금 · 4 이상" if b.beat%2==0 else "행운의 눈금 · 1~3")+"   %d / %d"%[b.beat+1,b.count]
     b.hazard=[]
     for c in r.zones:
         if Grid.dangerous(r.stage,b.kind,c,b,r.zones[c]):
@@ -95,7 +106,7 @@ static func telegraph(r):
         for c in r.zones:
             if r.beside(c,b.cell) and c not in b.hazard:
                 b.hazard.append(c)
-        if r.pattern_index%2==1 and not b.beat:
+        if r.stage==0 and r.pattern_index%2==1 and not b.beat:
             b.hint="균열 · 금이 간 칸 즉사"
             for c in b.hazard:
                 if c!=b.cell and c.distance_squared_to(b.target)<=5:

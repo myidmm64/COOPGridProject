@@ -38,7 +38,11 @@ const ARENA_SCALE=4.0/3.0
 const ARENA_VIEW=Transform2D(0,Vector2.ONE*ARENA_SCALE,0,Vector2.ZERO)
 const PLAYER_SCALE=.75
 const ALLY_OPACITY=.25
-const BOSS_SCALES=[1.5,1.5,1.5,1.5]
+const BOSS_SCALE=1.5
+const BOSS_COLORS=[Color("c18c68"),Color("a38cbd"),Color("81ad87"),Color("80afb6"),Color("c49770")]
+const BOARD_COLORS=[Color("392735"),Color("29263e"),Color("243535"),Color("202e42"),Color("302640")]
+const BACKGROUND_TINTS=[Color.WHITE,Color.WHITE,Color("a0c9a4"),Color("93c1ce"),Color("c5a3d4")]
+const BACKGROUNDS=[0,1,0,1,1]
 var factor=UI_SCALE
 var drawing_arena=false
 var screen="title"
@@ -164,16 +168,16 @@ func portrait(role,pos):
 	layer(UI_SCALE)
 
 func scenery(n):
-	draw_texture(art.grounds[n],Vector2.ZERO)
+	draw_texture(art.grounds[BACKGROUNDS[n]],Vector2.ZERO,BACKGROUND_TINTS[n])
 	box(0,0,640,360,Color("100d2b62"))
 	# Drift behind the warning layer. Leave landing sites and safe pads clear.
 	for i in 31:
 		var time=anim*(.67+i%5*.09)
 		var drift=sin(i*2.8+time)
 		var x=fposmod(i*179+drift*14+time*5,640)
-		var y=fposmod(i*137+time*[-26,24,31,-7][n],360)
+		var y=fposmod(i*137+time*[-26,24,17,-12,8][n],360)
 		var fade=(.19+.16*absf(drift))*(1.0 if y<100 or y>284 else .54)
-		sprite(art.spells[12+n],Vector2(x,y),.09+.033*(i%3),false,Color(Color.WHITE,fade),drift*.45)
+		sprite(art.spells[12+n%4],Vector2(x,y),.09+.033*(i%3),false,Color(Color.WHITE,fade),drift*.45)
 
 func night_sky():
 	draw_texture(art.skies[1],Vector2.ZERO)
@@ -226,7 +230,7 @@ func title_screen():
 	text_at(362,235,Raid.SKILL_INFO[selected][1],MILK,11)
 	if message!="":
 		center(320,258,message,RED,10)
-	button(22,272,245,28,"보스 순서    "+Raid.SHORT[chosen]+"  →  "+Raid.SHORT[1-chosen]+"    ›","boss_next")
+	button(22,272,245,28,"첫 보스    "+Raid.SHORT[chosen]+"    ·    5연전    ›","boss_next")
 	button(274,272,162,28,"난이도    "+Raid.DIFFICULTY[difficulty]+"    ›","difficulty")
 	button(443,272,175,28,"동료 봇    %d명    ›"%bot_count,"bot_setup")
 	button(22,307,294,38,"원정 시작     Z","solo",true)
@@ -255,7 +259,7 @@ func lobby():
 	night_sky()
 	panel(36,20,568,319,Color("17162bea"))
 	center(320,29,"별숲 원정대",MILK,23)
-	center(320,64,Raid.DIFFICULTY[raid.run.difficulty]+"    /    "+Raid.SHORT[raid.stage]+"  →  "+Raid.SHORT[1-raid.stage],GOLD,13)
+	center(320,64,Raid.DIFFICULTY[raid.run.difficulty]+"    /    "+Raid.SHORT[raid.stage]+"부터 5연전",GOLD,13)
 	center(320,85,message if message!="" else "Steam   "+str(steam_room.lobby_id),BLUE,10)
 	for i in 4:
 		var x=52+i*135
@@ -331,7 +335,7 @@ func guide():
 		["X","파란 칸에서 카운터 성공 시 본인 게이지 +8%"],
 		["구조","쓰러진 동료와 같은 칸 또는 상하좌우에서 2.4초 유지"],
 		["무력화","보라색 막대가 차면 4.3초간 피해 1.8배"],
-		["보스 연전","두 보스를 연속으로 격파 · 전멸 시 현재 보스 재도전"]]
+		["보스 연전","보스 다섯 마리 · 전투 기록 확인 후 다음 상대"]]
 	for i in tips.size():
 		var yy=70+i*27
 		text_at(91,yy,tips[i][0],BLUE if i==4 else GOLD)
@@ -373,8 +377,8 @@ func rolling_die(at,cell,count,left,tint):
 func board():
 	var b=raid.boss
 	var mine=raid.party[me]
-	var edge=[Color("b17a52"),Color("9d83ac"),Color("6b98a3"),Color("a48b61")][raid.stage]
-	var base=[Color("392735"),Color("29263e"),Color("192e42"),Color("292639")][raid.stage]
+	var edge=BOSS_COLORS[raid.stage]
+	var base=BOARD_COLORS[raid.stage]
 	box(32,55,576,254,Color("12162ab5"))
 	draw_rect(Rect2(31,54,578,256),edge,false,1)
 	for x in [31,609]:
@@ -415,6 +419,8 @@ func board():
 			box(x+1,y+1,48,44,Color(tint,.05+progress*.19))
 			for corner in [Vector2(4,4),Vector2(45,4),Vector2(4,41),Vector2(45,41)]:
 				box(x+corner.x-1,y+corner.y-1,3,3,tint)
+		if cell in b.roots:
+			draw_polyline(PackedVector2Array([at+Vector2(-16,16),at+Vector2(-6,8),at+Vector2(-2,14),at+Vector2(9,6),at+Vector2(16,14)]),Color("94dc9f"),2.)
 		var count=raid.zones[cell]
 		var rolling=raid.run.rolling.get(cell,0.)
 		if cell in b.cracks:
@@ -493,7 +499,7 @@ func boss_art():
 	for actor in raid.party.values():
 		if actor.pos.distance_to(center_at)<88:
 			near=true
-	sprite(art.monsters[raid.stage*4+frame],center_at,1.5,false,Color(brightness,brightness,brightness,.86 if near else 1.))
+	sprite(art.monsters[raid.stage*4+frame],center_at,BOSS_SCALE,false,Color(brightness,brightness,brightness,.86 if near else 1.))
 	for c in b.hazard:
 		var at=Raid.point(c)
 		if c!=b.cell and at.distance_to(center_at)<135:
@@ -502,6 +508,10 @@ func boss_art():
 				var tint=BLUE if b.mode=="counter" else RED
 				draw_line(pt,pt-Vector2(0,corner.y*8),tint,2)
 				draw_line(pt,pt-Vector2(corner.x*8,0),tint,2)
+	if b.ward:
+		var direction=Vector2(Raid.Grid.DIR[b.side]).angle()
+		draw_arc(contact,42.,direction-1.52,direction+1.52,24,Color("355674"),7.)
+		draw_arc(contact,42.,direction-1.52,direction+1.52,24,Color("ffdcae"),3.)
 	if b.mode=="counter":
 		sprite(art.spells[8],b.pos+Vector2(Raid.Grid.DIR[b.side])*75,1.5)
 
@@ -629,7 +639,7 @@ func hud():
 	center(320,5,Raid.NAMES[raid.stage],MILK,12)
 	panel(12,5,128,29,Color("15142be8"),LINE)
 	text_at(21,12,Raid.DIFFICULTY[raid.run.difficulty],GOLD,11)
-	text_at(130,12,"보스  %d / 2"%(raid.run.leg+1),MILK,11,2)
+	text_at(130,12,"보스  %d / %d"%[raid.run.leg+1,Raid.BOSS_COUNT],MILK,11,2)
 	panel(513,30,119,22,Color("15142be8"),LINE)
 	text_at(626,32,"눈금 복원 %.1f초"%raid.run.refresh,BLUE,10,2)
 	text_at(470,6,"%d%%"%ceili(100.*b.hp/b.max),GOLD,10,2)
@@ -685,12 +695,12 @@ func entrance():
 	box(0,0,640,360,Color("0d0b1ec5",a*.65))
 	if a<.05:
 		return
-	var c=[Color("ffbb83"),Color("dfa9ff")][raid.stage]
+	var c=BOSS_COLORS[raid.stage].lightened(.25)
 	box(0,113,640,134,Color(INK,.91*a))
 	box(0,113,640*t,1,c)
 	box(640*(1-t),246,640*t,1,c)
 	sprite(art.monsters[raid.stage*4+1],Vector2(187-30*(1-t),179),1.,false,Color(Color.WHITE,a))
-	text_at(265,136,"B O S S    0%d     /     0 2"%(raid.run.leg+1),c,11)
+	text_at(265,136,"B O S S    %02d     /     %02d"%[raid.run.leg+1,Raid.BOSS_COUNT],c,11)
 	text_at(263,158,Raid.NAMES[raid.stage],MILK,22)
 	text_at(265,199,"방향키  이동      Z  스킬      X  카운터",PALE,11)
 	bar(265,222,236,4,elapsed/Raid.INTRO,c)
@@ -700,13 +710,13 @@ func end_screen(win):
 		draw_texture(art.skies[0],Vector2.ZERO)
 	box(0,0,640,360,Color("100f20b8"))
 	var rows=raid.party.values()
-	rows.sort_custom(func(a,b):return a.total+a.damage>b.total+b.damage)
-	var elapsed=maxf(.01,raid.run.time+raid.boss.elapsed)
-	var total=maxf(1,rows.reduce(func(sum,p):return sum+p.total+p.damage,0))
-	text_at(44,21,"원정 성공" if win else "전멸",MILK if win else RED,25)
+	rows.sort_custom(func(a,b):return a.damage>b.damage)
+	var elapsed=maxf(.01,raid.boss.elapsed)
+	var total=maxf(1,rows.reduce(func(sum,p):return sum+p.damage,0))
+	text_at(44,21,Raid.SHORT[raid.stage]+(" 격파" if win else " · 전멸"),MILK if win else RED,25)
 	if win:
-		sprite(art.spells[10],Vector2(180,35),.5)
-	text_at(594,32,Raid.DIFFICULTY[raid.run.difficulty]+"   ·   %d / 2    ·    재도전 %d회    ·    %.1f초"%[raid.run.leg+int(win),raid.run.retries,elapsed],PALE,12,2)
+		sprite(art.spells[10],Vector2(207,35),.5)
+	text_at(594,32,Raid.DIFFICULTY[raid.run.difficulty]+"   ·   %d / %d    ·    재도전 %d회    ·    %.1f초"%[raid.run.leg+1,Raid.BOSS_COUNT,raid.run.retries,elapsed],PALE,12,2)
 	panel(42,69,556,197,INK,LINE)
 	text_at(57,78,"전투원",PALE)
 	text_at(303,78,"총 피해량",PALE,12,2)
@@ -724,13 +734,24 @@ func end_screen(win):
 			box(43,y,3,38,col)
 		portrait(p.role,Vector2(69,y+19))
 		text_at(88,y+10,"P"+str(p.slot+1)+" "+Raid.ROLES[p.role]+(" · 나" if mine else ""),col,11)
-		text_at(303,y+5,str(p.total+p.damage),MILK,12,2)
-		bar(187,y+24,116,5,(p.total+p.damage)/total,col)
-		text_at(378,y+10,"%.1f%%"%((p.total+p.damage)*100.0/total),MILK,12,2)
-		text_at(450,y+10,"%.1f"%((p.total+p.damage)/elapsed),BLUE,12,2)
-		text_at(530,y+10,p.counters+p.blocks,GOLD,12,2)
-		text_at(584,y+10,p.rescues+p.saves,GREEN,12,2)
-	center(320,267,"누적 전투 기록   ·   재도전 이전의 실패 기록은 제외됩니다",PALE,10)
+		text_at(303,y+5,str(p.damage),MILK,12,2)
+		bar(187,y+24,116,5,(p.damage)/total,col)
+		text_at(378,y+10,"%.1f%%"%((p.damage)*100.0/total),MILK,12,2)
+		text_at(450,y+10,"%.1f"%((p.damage)/elapsed),BLUE,12,2)
+		text_at(530,y+10,p.blocks,GOLD,12,2)
+		text_at(584,y+10,p.saves,GREEN,12,2)
+	if raid.phase=="report":
+		center(320,267,"이번 보스 전투 기록",PALE,10)
+		if me==1:
+			var next=Raid.SHORT[(raid.stage+1)%Raid.BOSS_COUNT]
+			button(362,291,236,35,"다음 보스 · "+next+"   ENTER","continue_raid",true)
+		else:
+			center(520,300,"방장 진행 대기",BLUE)
+		return
+	var summary="이번 보스 전투 기록"
+	if win:
+		summary="원정 완료    ·    전체 전투 시간 %.1f초"%(raid.run.time+elapsed)
+	center(320,267,summary,PALE,10)
 	if me==1 and steam_room.lobby_id!=0:
 		button(42,291,145,35,"파티 재편성","regroup")
 	else:
@@ -750,7 +771,7 @@ func clear_scene():
 	layer(ARENA_SCALE)
 	combatants()
 	if t<.68:
-		sprite(art.monsters[4*raid.stage+3],boss_display_point(at+Vector2(sin(90*t)*5,-12+t*18),raid.stage,BOSS_SCALES[raid.stage]),BOSS_SCALES[raid.stage],false,Color(1+t*4,1+t*3,1+t*2),0.)
+		sprite(art.monsters[4*raid.stage+3],boss_display_point(at+Vector2(sin(90*t)*5,-12+t*18),raid.stage,BOSS_SCALE),BOSS_SCALE,false,Color(1+t*4,1+t*3,1+t*2),0.)
 		draw_line(at-Vector2(88,-45)*t,at+Vector2(88,-45)*t,MILK,1+t*9)
 	else:
 		var f=t-.68
@@ -769,7 +790,7 @@ func clear_scene():
 		if t>1.28:
 			center(320,150,Raid.NAMES[raid.stage]+" 격파!",GOLD,24)
 			sprite(art.spells[11],Vector2(320,110),1.)
-			center(320,189,("다음 상대   "+Raid.SHORT[1-raid.stage]) if raid.run.leg==0 else "두 보스 토벌 완료",MILK)
+			center(320,189,"전투 기록을 정리하는 중",MILK)
 
 func _draw():
 	layer(2)
@@ -798,7 +819,7 @@ func _draw():
 			board()
 			entrance()
 		else:
-			end_screen(raid.phase=="victory")
+			end_screen(raid.phase in ["report","victory"])
 	if confirm_leave:
 		buttons.clear()
 		box(0,0,640,360,Color("090815a9"))

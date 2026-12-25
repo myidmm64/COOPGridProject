@@ -58,7 +58,7 @@ func grid(key, side=4, rows=0):
 func build():
     heroes=grid("heroes")
     flight=grid("flight")
-    monsters=grid("monsters",4,2)
+    monsters=grid("monsters",4,5)
     select=grid("select",2)
     spells=grid("spells")
     bursts=grid("bursts")

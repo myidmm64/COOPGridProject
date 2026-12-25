@@ -1,9 +1,10 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"parry":-2,"strike":-13,"heavy":-15,"dice":-6,
-    "blade":-23,"orb":-26,"bell":-13,"counter":-7,"hurt":-14,"alarm":-14,
-    "ult":-11,"volley":-11,"nova":-16,"chorus":-18,"clear":-13,"select":-17}
+const MUSIC_GAIN=[-12.,-12.,-10.]
+const GAIN={"parry":-4,"strike":-15,"heavy":-14,"dice":-8,
+    "blade":-24,"orb":-24,"bell":-13,"counter":-10,"hurt":-17,"alarm":-3,
+    "ult":-12,"volley":-9,"nova":-13,"chorus":-16,"clear":-10,"select":-17}
 const SPACING={"hit":86,"bell":290,"orb":220,"ult":500,
     "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":0}
 # Alternate takes on a shared event clock. Do not use the raid RNG here.
@@ -12,6 +13,7 @@ const PRIORITY=["parry","counter","alarm","hurt","clear"]
 var counts={"orb":0,"hit":0,"roll":0}
 var duck=0.
 var parry_until=0
+var alarm_until=0
 var quiet_until=0
 var sounds={}
 var last_play={}
@@ -27,6 +29,7 @@ var enabled=true:
             duck=0.
             quiet_until=0
             parry_until=0
+            alarm_until=0
             last_play.clear()
             for child in get_children():
                 if child is AudioStreamPlayer:
@@ -35,7 +38,7 @@ var enabled=true:
                         child.queue_free()
         elif track>=0 and not decks.is_empty():
             mix=1.
-            decks[active].volume_db=-10.
+            decks[active].volume_db=MUSIC_GAIN[track]
             decks[active].play()
 
 func select_score(index):
@@ -46,6 +49,7 @@ func select_score(index):
     var player=decks[active]
     player.stop()
     player.stream=scores[index]
+    player.set_meta("music_gain",MUSIC_GAIN[index])
     player.volume_db=-65.
     mix=0.
     if enabled:
@@ -54,7 +58,7 @@ func select_score(index):
 func _ready():
     var bank=preload("res://audio/combat.res")
     for key in GAIN:
-        sounds[key]=bank.get_meta(key)
+        sounds[key]=bank.get_meta("dice" if key=="alarm" else key)
     for name_key in TRACKS:
         var theme=load("res://audio/%s.wav"%name_key)
         theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
@@ -69,14 +73,20 @@ func _ready():
 func _process(dt):
     if not enabled or track<0:
         return
-    var target=7. if Time.get_ticks_msec()<parry_until else 0.
+    var now=Time.get_ticks_msec()
+    var target=0.
+    if now<parry_until:
+        target=6.
+    elif now<alarm_until:
+        target=3.
     duck=move_toward(duck,target,dt*(95. if duck<target else 21.))
     if mix>=1.:
-        decks[active].volume_db=-10.-duck
+        decks[active].volume_db=MUSIC_GAIN[track]-duck
         return
     mix=minf(1.,mix+dt/.8)
-    decks[active].volume_db=-10.-duck+linear_to_db(maxf(.001,sin(mix*PI*.5)))
-    decks[1-active].volume_db=-10.-duck+linear_to_db(maxf(.001,cos(mix*PI*.5)))
+    decks[active].volume_db=MUSIC_GAIN[track]-duck+linear_to_db(maxf(.001,sin(mix*PI*.5)))
+    var previous_gain:float=decks[1-active].get_meta("music_gain",MUSIC_GAIN[track])
+    decks[1-active].volume_db=previous_gain-duck+linear_to_db(maxf(.001,cos(mix*PI*.5)))
     if mix>=1.:
         decks[1-active].stop()
 
@@ -89,9 +99,11 @@ func play(key):
     if key!="roll" and get_child_count()>13 and key not in PRIORITY:
         return
     if key=="parry":
-        parry_until=now+390
-    if key in PRIORITY:
-        quiet_until=maxi(quiet_until,now+(395 if key=="parry" else 190))
+        parry_until=now+290
+    elif key=="alarm":
+        alarm_until=now+230
+    if key in ["parry","alarm"]:
+        quiet_until=maxi(quiet_until,now+(210 if key=="parry" else 115))
         for stream in get_children():
             if stream.is_in_group("routine") and stream.playing:
                 stream.volume_db=minf(-31.,stream.volume_db)

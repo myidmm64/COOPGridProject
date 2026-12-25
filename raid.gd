@@ -3,14 +3,16 @@ extends RefCounted
 const Grid=preload("res://attacks.gd")
 const Mechanics=preload("res://boss_mechanics.gd")
 const DIFFICULTY=["산책","일반","도전"]
-const SHORT=["브론","루네"]
+const SHORT=["브론","루네","모라","베일","녹스"]
+const BOSS_COUNT=5
+const BOSS_HP=[8900,10500,11300,12000,12600]
 const ROLES=["전사","궁수","마법사","서포터"]
 const SKILLS=[
     ["파성 참격","강타와 추가 무력화"],
     ["유성 연사","고속 화살 18발 발사"],
     ["별의 폭발","별빛 폭발 · 주변 빈칸 복원"],
     ["새벽의 합창","9초간 팀 피해 +30%"]]
-const NAMES = ["용광로의 수호자 · 브론","달빛 나방 · 루네"]
+const NAMES = ["용광로의 수호자 · 브론","달빛 나방 · 루네","가시 정원의 모라","거울 기사 베일","주사위 사서 녹스"]
 const SPAWN=[Vector2i(2,2),Vector2i(8,2),Vector2i(3,3),Vector2i(7,3)]
 const CENTER=Vector2(480,273)
 const MAX_HP=120
@@ -92,7 +94,7 @@ func regroup():
         slot+=1
 
 func start(n,difficulty=1):
-    run={"round":run.round,"difficulty":clampi(difficulty,0,2),"first":clampi(n,0,1),"leg":0,"time":0.,"retries":0}
+    run={"round":run.round,"difficulty":clampi(difficulty,0,2),"first":clampi(n,0,BOSS_COUNT-1),"leg":0,"time":0.,"retries":0}
     for p in party.values():
         p.total=0
         p.counters=0
@@ -105,8 +107,19 @@ func retry():
     run.retries+=1
     enter_fight()
 
+func continue_raid():
+    if phase!="report":
+        return
+    run.time+=clock
+    run.leg+=1
+    for p in party.values():
+        p.total+=p.damage
+        p.counters+=p.blocks
+        p.rescues+=p.saves
+    enter_fight()
+
 func enter_fight():
-    stage=run.first if run.leg==0 else 1-run.first
+    stage=(run.first+run.leg)%BOSS_COUNT
     run.round+=1
     run.holes=[]
     run.rolling={}
@@ -124,9 +137,9 @@ func enter_fight():
     for c in Grid.tiles():
         zones[c]=rng.randi_range(1,6)
         run.rolling[c]=.52+.014*(c.x+c.y)
-    var life=roundi((8900+stage*1600)*(1.+1.08*(party.size()-1))*[.8,1.,1.17][run.difficulty])
+    var life=roundi((BOSS_HP[stage])*(1.+1.08*(party.size()-1))*[.8,1.,1.17][run.difficulty])
     boss={"cell":Grid.CENTER,"cracks":[],"pos":CENTER,"hp":life,"max":life,"stun":0.,"beat":0,"kind":0,"side":0,
-        "elapsed":0.,"flash":0.,"song":0.,"slam":0.,"impact":[]}
+        "elapsed":0.,"flash":0.,"song":0.,"slam":0.,"impact":[],"roots":[],"ward":false,"face_threshold":0}
     Mechanics.rest(boss,1.3)
     for p in party.values():
         var cell=SPAWN[p.slot]
@@ -298,6 +311,10 @@ func advance_bullets(dt):
             scale*=1.8
         if boss.song>0:
             scale*=1.3
+        if enemy.ward:
+            var from_boss=shot[0]-point(enemy.cell)
+            if from_boss.dot(Vector2(Grid.DIR[enemy.side]))>0.:
+                scale*=.35
         var floor_hp=1 if boss.mode=="core" else 0
         var hit=mini(enemy.hp-floor_hp,roundi(shot[2]*scale))
         boss.hp-=hit
@@ -414,16 +431,10 @@ func step(dt,commands):
     if phase=="clear":
         timer-=dt
         if timer<=0:
-            if run.leg==0:
-                run.time+=clock
-                run.leg=1
-                for p in party.values():
-                    p.total+=p.damage
-                    p.counters+=p.blocks
-                    p.rescues+=p.saves
-                enter_fight()
-            else:
-                phase="victory"
+            bullets.clear()
+            effects.clear()
+            run.rolling.clear()
+            phase="report" if run.leg+1<BOSS_COUNT else "victory"
         return
     if phase!="battle":
         return
