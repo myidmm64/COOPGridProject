@@ -1,32 +1,8 @@
 extends RefCounted
+
 const Grid=preload("res://attacks.gd")
-
-
-# Reserve reaction time and a route on the actual board, including missing tiles.
-static func ensure_routes(r):
-    var b=r.boss
-    var steps=maxi(1,int((b.time-.27)/r.STEP))
-    for p in r.party.values():
-        if p.hp<=0 or p.cell not in b.hazard:
-            continue
-        var queue=[p.cell]
-        var depth={}
-        depth[p.cell]=0
-        var safe=false
-        for c in queue:
-            if c not in b.hazard:
-                safe=true
-                break
-            if depth[c]>=steps:
-                continue
-            for d in Grid.DIR:
-                var n=c+d
-                if not depth.has(n) and r.can_enter(n):
-                    depth[n]=depth[c]+1
-                    queue.append(n)
-        if not safe:
-            b.hazard.erase(queue.back())
-            b.cracks.erase(queue.back())
+const HEALTH_GATES=[.74,.38]
+const PARTY_NAMES=["압력 배출","달빛 표식","가시 연결","거울 공명","주사위 봉인"]
 
 static func rest(b,seconds):
     b.mode="rest"
@@ -36,94 +12,256 @@ static func rest(b,seconds):
     b.hint=""
     b.ward=false
     b.roots=[]
+    b.pads=[]
+    b.goals={}
+    b.pairs=[]
+    b.faces={}
+    b.marked=[]
+
+static func living_players(r):
+    var actors=r.party.values().filter(func(p):return p.hp>0)
+    actors.sort_custom(func(a,b):return a.slot<b.slot)
+    return actors
+
+static func nearest(cells, point):
+    var result=cells[0]
+    for c in cells:
+        if Grid.distance(c,point)<Grid.distance(result,point):
+            result=c
+    return result
+
+static func assign_pads(r,actors,pads):
+    var available=actors.duplicate()
+    for pad in pads:
+        if available.is_empty():
+            break
+        var best=available[0]
+        for p in available:
+            if Grid.distance(p.cell,pad)<Grid.distance(best.cell,pad):
+                best=p
+        r.boss.goals[best.peer]=pad
+        available.erase(best)
+
+static func prepare_party(r,actors):
+    var b=r.boss
+    var choices=r.zones.keys().filter(func(c):return r.can_enter(c))
+    b.goals={}
+    b.pads=[]
+    b.faces={}
+    b.pairs=[]
+    b.marked=[]
+    b.hint=PARTY_NAMES[r.stage]
+    if choices.is_empty():
+        return
+    var left=nearest(choices,Vector2i(2,1+b.beat%3))
+    var right=nearest(choices,Vector2i(8,3-b.beat%3))
+    match r.stage:
+        0:
+            b.pads=[left]
+            if actors.size()>=2 and right!=left:
+                b.pads.append(right)
+            assign_pads(r,actors,b.pads)
+            b.hint+=" · 배출구마다 한 명"
+        1:
+            # These destinations guide bots. Players may choose any spread positions.
+            var stations=[]
+            for point in [Vector2i(2,0),Vector2i(8,0),Vector2i(2,4),Vector2i(8,4)]:
+                var c=nearest(choices,point)
+                if c not in stations:
+                    stations.append(c)
+            assign_pads(r,actors,stations.slice(0,actors.size()))
+            for p in actors:
+                b.marked.append(p.peer)
+            if actors.size()==1:
+                b.hint+=" · 달빛에서 벗어나기"
+            else:
+                b.hint+=" · 서로 3칸 이상"
+        2:
+            var group_index=b.beat%2
+            for i in range(0,actors.size()-1,2):
+                var a=actors[i]
+                var ally=actors[i+1]
+                var goal=left if group_index%2==0 else right
+                b.pairs.append([a.peer,ally.peer])
+                b.goals[a.peer]=goal
+                b.goals[ally.peer]=goal
+                group_index+=1
+            if actors.size()%2==1:
+                b.goals[actors.back().peer]=right if group_index%2==1 else left
+            b.hint+=(" · 덩굴 사이 안전 칸" if actors.size()==1 else " · 연결된 짝과 2칸 이내")
+        3:
+            var midpoint=Vector2i.ZERO
+            for p in actors:
+                midpoint+=p.cell
+            midpoint=Vector2i(Vector2(midpoint)/float(actors.size()))
+            var pad=nearest(choices,midpoint+Vector2i(1 if b.beat%2==0 else -1,0))
+            b.pads=[pad]
+            for p in actors:
+                b.goals[p.peer]=pad
+            b.hint+=" · 금빛 칸으로 모이기"
+        4:
+            var destinations=[Vector2i(2,1),Vector2i(8,3),Vector2i(8,1),Vector2i(2,3)]
+            var count=actors.size()
+            for i in count:
+                var pad=nearest(choices,destinations[(i+b.beat)%destinations.size()])
+                choices.erase(pad)
+                b.pads.append(pad)
+                b.faces[pad]=1+(i+b.beat)%6
+                r.set_die(pad,b.faces[pad])
+                if choices.is_empty():
+                    break
+            assign_pads(r,actors,b.pads)
+            b.hint+=" · 내 번호가 붙은 눈금 칸"
+
+static func party_hazard(r,c):
+    var b=r.boss
+    var t:int=b.beat
+    for goal in b.goals.values():
+        if Grid.distance(c,goal)<=1:
+            return false
+    match r.stage:
+        0: return posmod(c.x+2*t,5)<3
+        1: return posmod(c.x-c.y+t+b.seed,5)<3
+        2: return (c.x+2*c.y+t)%5<3
+        3: return posmod(c.x+c.y+t+b.seed,6)<4
+        4: return posmod(c.x+t*2,4)<3
+    return false
+
+static func set_facing(b):
+    var delta=b.target-b.cell
+    if absi(delta.x)>=absi(delta.y):
+        b.side=0 if delta.x<0 else 2
+    else:
+        b.side=1 if delta.y<0 else 3
+
+static func choose_attack(r,actors):
+    var b=r.boss
+    b.seed=r.rng.randi_range(0,35)
+    b.target=actors[b.seed%actors.size()].cell
+    # The moth repositions twice. The other bosses pivot once before their sequence.
+    b.cell=r.chase(b.cell,b.target)
+    if r.stage==1:
+        b.cell=r.chase(b.cell,b.target)
+    set_facing(b)
+    if r.core_index<HEALTH_GATES.size() and b.hp<=ceili(b.max*HEALTH_GATES[r.core_index]):
+        r.core_index+=1
+        b.kind=7
+        b.count=2+r.core_index-1+int(r.run.difficulty==2)
+        b.missed=false
+    elif r.pattern_index%5==3:
+        r.pattern_index+=1
+        b.kind=6
+        b.count=1
+    else:
+        if r.deck.is_empty():
+            # Each boss opens with a characteristic attack and then cycles its own repertoire.
+            r.deck=[5,4,3,2,1,0]
+        b.kind=r.deck.pop_back()
+        b.count=Grid.BEATS[r.stage][b.kind]
+        r.pattern_index+=1
 
 static func telegraph(r):
     var b=r.boss
-    if not b.beat:
-        var living=[]
-        for p in r.party.values():
-            if p.hp>0:
-                living.append(p.cell)
-        if living.is_empty():
-            return
-        b.seed=r.rng.randi_range(0,35)
-        b.target=living[b.seed%living.size()]
-        b.cell=r.chase(b.cell,b.target)
-        if r.stage==1:
-            b.cell=r.chase(b.cell,b.target)
-        b.beat=0
-        if r.core_index<2 and b.hp<=b.max*[.72,.36][r.core_index]:
-            r.core_index+=1
-            b.kind=7
-            b.count=5 if r.core_index==1 else 6
-            b.missed=false
-        elif r.pattern_index%4==2:
-            b.kind=6
-            var delta=b.target-b.cell
-            b.side=(0 if delta.x<0 else 2) if abs(delta.x)>=abs(delta.y) else (1 if delta.y<0 else 3)
-            b.count=1
-            r.pattern_index+=1
-        else:
-            if r.deck.is_empty():
-                r.deck=[0,1,2,3,4,5]
-                r.deck.shuffle()
-            b.kind=r.deck.pop_back()
-            b.count=Grid.REPEATS[r.stage][b.kind]+int(b.hp<b.max*.5)
-            r.pattern_index+=1
+    var actors=living_players(r)
+    if actors.is_empty():
+        return
+    if b.beat==0:
+        choose_attack(r,actors)
     b.mode="wind"
-    b.time=(1.18 if b.beat==0 else .87) - (.09 if b.hp<b.max*.36 else 0.)
-    b.hint=Grid.LABELS[r.stage][b.kind] if b.kind<6 else ""
+    b.time=1.24 if b.beat==0 else .83
+    b.ward=false
+    b.cracks=[]
     if b.kind==7:
         b.mode="core"
-        b.time=1.43 if b.beat==0 else (1.04 if r.core_index==1 else .92)
-        b.hint=Grid.CORE[r.stage]
-        b.hint+="   %d / %d"%[b.beat+1,b.count]
+        b.time=2.65 if b.beat==0 else 2.15
+        if b.beat==0:
+            r.restore()
+        prepare_party(r,actors)
+        b.hint+="   %d/%d"%[b.beat+1,b.count]
     elif b.kind==6:
         b.mode="counter"
-        b.time=1.48
-        b.hint="파란 칸에서 X"
-    if b.kind==7 and (b.beat==0 or r.stage==4):
-        r.restore()
-    if b.kind==7 and r.stage==2:
-        # Odd bursts leave a visible band of thorns for the next burst.
-        b.roots=b.hazard.filter(func(c):return (c.x+c.y)%2==(b.seed+b.beat)%2) if b.beat%2==1 else []
-    if b.kind==7 and r.stage==3:
-        b.ward=true
-        b.side=(b.seed+b.beat)%Grid.DIR.size()
-    if b.kind==7 and r.stage==4:
-        b.face_threshold=4 if b.beat%2==0 else 3
-        b.hint=("행운의 눈금 · 4 이상" if b.beat%2==0 else "행운의 눈금 · 1~3")+"   %d / %d"%[b.beat+1,b.count]
+        b.time=1.45
+        b.hint="파란 칸에서 X · 반격"
+    else:
+        b.hint=Grid.MOVES[r.stage][b.kind]
+        # Allow time to cross the longest lanes, especially on a new sweep.
+        if (r.stage==0 and b.kind in [1,3,5]) or (r.stage==3 and b.kind in [0,2,3]) or (r.stage==4 and b.kind==5):
+            b.time+=.28
+        if r.stage==2 and b.kind==1:
+            b.roots=b.hazard.duplicate() if b.beat==1 else []
+        if r.stage==3 and b.kind in [0,2]:
+            b.ward=true
+            if b.kind==2 and b.beat>0:
+                b.side=(b.side+1)%4
+            b.hint+=" · 방패 뒤를 공격"
     b.hazard=[]
     for c in r.zones:
-        if Grid.dangerous(r.stage,b.kind,c,b,r.zones[c]):
-            b.hazard.append(c)
+        if b.kind==7:
+            if party_hazard(r,c):
+                b.hazard.append(c)
+        else:
+            if Grid.dangerous(r.stage,b.kind,c,b,r.zones[c]):
+                b.hazard.append(c)
     if b.kind==6 and b.hazard.is_empty():
-        b.side=(b.side+2)%4
-        for c in r.zones:
-            if Grid.front(c,b.side,b.cell):
-                b.hazard.append(c)
-    if b.kind<6:
-        for c in r.zones:
-            if r.beside(c,b.cell) and c not in b.hazard:
-                b.hazard.append(c)
-        if r.stage==0 and r.pattern_index%2==1 and not b.beat:
-            b.hint="균열 · 금이 간 칸 즉사"
-            for c in b.hazard:
-                if c!=b.cell and c.distance_squared_to(b.target)<=5:
-                    b.cracks.append(c)
-            if b.cracks.is_empty():
-                b.cracks=b.hazard.filter(func(c):return c!=b.cell).slice(0,3)
-    if b.cracks.is_empty() and b.kind!=6 and not r.zones.keys().any(func(c):return r.can_enter(c) and c not in b.hazard):
-        for c in r.zones:
-            if r.can_enter(c):
-                b.hazard.erase(c)
-                b.cracks.erase(c)
+        for turn in [2,1,3]:
+            var alternative=(b.side+turn)%4
+            var lane=r.zones.keys().filter(func(c):return Grid.front(c,alternative,b.cell))
+            if not lane.is_empty():
+                b.side=alternative
+                b.hazard=lane
                 break
-    b.time*=[1.28,1.,.9][r.run.difficulty]
-    if b.cracks.is_empty():
-        ensure_routes(r)
+    if r.stage==0 and b.kind==2:
+        b.hint="단층 파열 · 균열 칸 즉사"
+        for c in b.hazard:
+            if c!=b.cell and Grid.distance(c,b.target)<=2:
+                b.cracks.append(c)
+    var scale=[1.24,1.,.84][r.run.difficulty]
+    b.time*=scale
     b.length=b.time
     r.event("alarm")
+
+static func hurt(r,p,amount):
+    if p.hp<=0:
+        return
+    p.hp=maxi(0,p.hp-amount)
+    p.flash=.24
+    r.boss.missed=true
+    r.private_sound(p.peer,"hurt")
+
+static func party_failures(r,actors):
+    var b=r.boss
+    var failed={}
+    match r.stage:
+        0:
+            for pad in b.pads:
+                if not actors.any(func(p):return p.cell==pad):
+                    for p in actors:
+                        failed[p.peer]=true
+        1:
+            for i in actors.size():
+                for j in range(i+1,actors.size()):
+                    if Grid.distance(actors[i].cell,actors[j].cell)<3:
+                        failed[actors[i].peer]=true
+                        failed[actors[j].peer]=true
+        2:
+            for pair in b.pairs:
+                var a=r.party.get(pair[0],{})
+                var ally=r.party.get(pair[1],{})
+                if a.get("hp",0)>0 and ally.get("hp",0)>0 and Grid.distance(a.cell,ally.cell)>2:
+                    failed[a.peer]=true
+                    failed[ally.peer]=true
+        3:
+            if not b.pads.is_empty():
+                var pad=b.pads[0]
+                var inside=actors.filter(func(p):return Grid.distance(p.cell,pad)<=1)
+                if inside.size()<ceili(actors.size()*.75):
+                    for p in actors:
+                        failed[p.peer]=true
+        4:
+            for p in actors:
+                if b.goals.has(p.peer) and p.cell!=b.goals[p.peer]:
+                    failed[p.peer]=true
+    return failed
 
 static func advance(r,dt):
     var b=r.boss
@@ -131,35 +269,38 @@ static func advance(r,dt):
     if b.time>0:
         return
     if b.mode=="groggy":
-        rest(b,.65)
-    elif b.mode=="rest":
+        rest(b,.55)
+        return
+    if b.mode=="rest":
         if b.stun>=100:
             b.stun=0.
             b.mode="groggy"
-            b.time=4.3
+            b.time=3.8
             b.length=b.time
             b.hint="무력화   피해 ×1.8"
         else:
             telegraph(r)
-    else:
-        b.impact=b.hazard
-        b.slam=.24
-        for p in r.party.values():
-            if p.hp>0 and p.cell in b.hazard and p.cell not in b.cracks:
-                p.hp=maxi(0,p.hp-(roundi((41 if b.kind==7 else 34)*[.69,1.,1.1][r.run.difficulty])))
-                p.flash=.24
-                b.missed=true
-                r.private_sound(p.peer,"hurt")
-        if not b.cracks.is_empty():
-            r.fracture()
-        elif b.kind>=0 and b.beat==0 and not r.run.holes.is_empty():
-            r.restore()
-        b.beat+=1
-        if b.beat>=b.count:
-            if b.kind==7 and not b.missed:
-                b.stun=minf(100,b.stun+32)
-                r.event("counter")
-            b.beat=0
-            rest(b,.37)
-        else:
-            telegraph(r)
+        return
+
+    b.impact=b.hazard
+    b.slam=.28
+    var actors=living_players(r)
+    var failed=party_failures(r,actors) if b.kind==7 else {}
+    for p in actors:
+        if p.cell in b.cracks:
+            continue
+        if failed.has(p.peer):
+            hurt(r,p,[22,42,62][r.run.difficulty])
+        elif p.cell in b.hazard:
+            hurt(r,p,[24,36,45][r.run.difficulty])
+    if not b.cracks.is_empty():
+        r.fracture()
+    b.beat+=1
+    if b.beat<b.count:
+        telegraph(r)
+        return
+    if b.kind==7 and not b.missed:
+        b.stun=minf(100,b.stun+36.)
+        r.event("counter")
+    b.beat=0
+    rest(b,[.57,.39,.27][r.run.difficulty])

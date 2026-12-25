@@ -2,7 +2,7 @@ extends RefCounted
 
 const Grid=preload("res://attacks.gd")
 const Mechanics=preload("res://boss_mechanics.gd")
-const DIFFICULTY=["산책","일반","도전"]
+const DIFFICULTY=["이지","노말","하드"]
 const SHORT=["브론","루네","모라","베일","녹스"]
 const BOSS_COUNT=5
 const BOSS_HP=[8900,10500,11300,12000,12600]
@@ -18,7 +18,9 @@ const CENTER=Vector2(480,273)
 const MAX_HP=120
 const SHOT_POWER=12
 const STEP=.20
-const GLIDE=.145
+const GLIDE=STEP
+const TRAVEL_TIME=1.55
+const INPUT_BUFFER=2
 const INTRO=1.9
 const CLEAR_TIME=2.9
 const RESCUE_TIME=2.4
@@ -116,7 +118,8 @@ func continue_raid():
         p.total+=p.damage
         p.counters+=p.blocks
         p.rescues+=p.saves
-    enter_fight()
+    phase="travel"
+    timer=TRAVEL_TIME
 
 func enter_fight():
     stage=(run.first+run.leg)%BOSS_COUNT
@@ -134,19 +137,21 @@ func enter_fight():
     bullets.clear()
     effects.clear()
     clear_audio()
-    for c in Grid.tiles():
+    for c in Grid.tiles(stage):
         zones[c]=rng.randi_range(1,6)
         run.rolling[c]=.52+.014*(c.x+c.y)
     var life=roundi((BOSS_HP[stage])*(1.+1.08*(party.size()-1))*[.8,1.,1.17][run.difficulty])
     boss={"cell":Grid.CENTER,"cracks":[],"pos":CENTER,"hp":life,"max":life,"stun":0.,"beat":0,"kind":0,"side":0,
-        "elapsed":0.,"flash":0.,"song":0.,"slam":0.,"impact":[],"roots":[],"ward":false,"face_threshold":0}
+        "elapsed":0.,"flash":0.,"song":0.,"slam":0.,"impact":[],"roots":[],"ward":false,"pads":[],"goals":{},"pairs":[],"faces":{},"marked":[]}
     Mechanics.rest(boss,1.3)
     for p in party.values():
         var cell=SPAWN[p.slot]
+        if not zones.has(cell):
+            cell=Mechanics.nearest(zones.keys(),cell)
         p.merge({"energy":0.,"damage":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
             "hp":MAX_HP,"max":MAX_HP,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"cutin":0.,
             "moving":false,"aim":point(cell).direction_to(CENTER),"face":1 if cell.x<Grid.CENTER.x else -1,
-            "down":0.,"pips":0,"queued":Vector2i.ZERO,"previous":cell},true)
+            "down":0.,"pips":0,"queued":[],"previous":cell},true)
 
 func state():
     return [stage, phase, party, boss, bullets, zones, effects, run, timer, clock]
@@ -218,6 +223,11 @@ func fracture():
                 p.pos=point(c)
                 private_sound(p.peer,"hurt")
     boss.cracks=[]
+
+func set_die(c,value):
+    zones[c]=value
+    run.rolling[c]=.52+.014*(c.x+c.y)
+    event("roll")
 
 func restore():
     for c in run.holes:
@@ -315,8 +325,12 @@ func advance_bullets(dt):
             var from_boss=shot[0]-point(enemy.cell)
             if from_boss.dot(Vector2(Grid.DIR[enemy.side]))>0.:
                 scale*=.35
-        var floor_hp=1 if boss.mode=="core" else 0
-        var hit=mini(enemy.hp-floor_hp,roundi(shot[2]*scale))
+        var floor_hp=0
+        if boss.mode=="core":
+            floor_hp=1
+        elif core_index<Mechanics.HEALTH_GATES.size():
+            floor_hp=ceili(boss.max*Mechanics.HEALTH_GATES[core_index])
+        var hit=clampi(roundi(shot[2]*scale),0,maxi(0,enemy.hp-floor_hp))
         boss.hp-=hit
         p.damage+=hit
         if hit>0:
@@ -326,10 +340,38 @@ func advance_bullets(dt):
             p.energy=minf(100,p.energy+1.25)
             if boss.mode!="groggy":
                 boss.stun=minf(100,boss.stun+.066/party.size())
-        fx(enemy.pos+(shot[0]-enemy.pos).normalized()*24,"hit",Color.WHITE,hit,.30,Vector2.ZERO,p.peer,shot[6])
+        var contact=enemy.pos+(shot[0]-enemy.pos).normalized()*24
+        fx(contact,"hit",Color.WHITE,"",.24,Vector2.ZERO,p.peer,shot[6])
+        if hit>0 and p.peer>0:
+            damage_popup(contact,hit,p.peer,shot[6])
+
+func damage_popup(contact,amount,peer_id,strong):
+    # A salvo's rapid hits share one counter instead of drawing six overlapping labels.
+    for i in range(effects.size()-1,-1,-1):
+        var popup=effects[i]
+        if popup[1]=="damage" and popup[8]==peer_id and popup[7]==strong and popup[5]-popup[4]<.14:
+            popup[3]+=amount
+            return
+    fx(contact,"damage",Color.WHITE,amount,.57,Vector2.ZERO,peer_id,strong)
 
 func beside(a,b):
     return abs(a.x-b.x)+abs(a.y-b.y)<=1
+
+func route_to(cell,target):
+    if cell==target:
+        return Vector2i.ZERO
+    var queue=[cell]
+    var visited={cell:Vector2i.ZERO}
+    for src in queue:
+        for dir in Grid.DIR:
+            var next=src+dir
+            if visited.has(next) or not can_enter(next):
+                continue
+            visited[next]=dir if src==cell else visited[src]
+            if next==target:
+                return visited[next]
+            queue.append(next)
+    return Vector2i.ZERO
 
 func bot_direction(p):
     var rescue=null
@@ -340,10 +382,17 @@ func bot_direction(p):
                 rescue=other.cell
         elif p!=other:
             taken.append(other.cell)
-    var urgent=boss.mode in ["wind","core"] and boss.time<.84
+    var urgent=boss.mode in ["wind","core"] and boss.time<[.89,1.25,2.0][p.bot_level]
     var parry=boss.mode=="counter" and p.cd[1]<=0 and (p.cell in boss.hazard or boss.time>1.15)
     var avoid=(urgent or (boss.mode=="counter" and not parry)) and p.cell in boss.hazard
     var goal=Vector2i.ZERO
+    if boss.mode=="core" and boss.goals.has(p.peer):
+        var objective=boss.goals[p.peer]
+        if Grid.distance(p.cell,objective)<=int(stage in [2,3]) and not avoid:
+            return goal
+        var route=route_to(p.cell,objective)
+        if route!=Vector2i.ZERO and (boss.time>p.delay+.24 or p.cell+route not in boss.hazard):
+            return route
     if rescue!=null and beside(p.cell,rescue) and not avoid:
         return goal
     if avoid or rescue!=null or parry:
@@ -381,7 +430,7 @@ func player_step(p,dt,cmd):
         p.moving=false
         p.walk=0.
         p.pos=point(p.cell)
-        p.queued=Vector2i.ZERO
+        p.queued.clear()
         return
     var bot=p.peer<0
     var buttons=cmd[1]
@@ -392,16 +441,24 @@ func player_step(p,dt,cmd):
         if p.energy>=100:
             buttons|=8
     p.delay=maxf(0,p.delay-dt)
-    var tap=cmd[2] in Grid.DIR
-    if tap:
-        p.queued=cmd[2]
+    if not bot:
+        var presses=cmd[2] if cmd[2] is Array else [cmd[2]]
+        for dir in presses:
+            if dir in Grid.DIR:
+                if p.queued.size()>=INPUT_BUFFER:
+                    p.queued.pop_back()
+                p.queued.append(dir)
     if p.delay<=.0001:
-        var dir=bot_direction(p) if bot else (p.queued if p.queued!=Vector2i.ZERO else cmd[0])
-        p.queued=Vector2i.ZERO
+        var dir=bot_direction(p) if bot else cmd[0]
+        while not bot and not p.queued.is_empty():
+            var next=p.queued.pop_front()
+            if can_enter(p.cell+next):
+                dir=next
+                break
         if dir in Grid.DIR and can_enter(p.cell+dir):
             p.previous=p.cell
             p.cell+=dir
-            p.delay=STEP if not bot else [.33,.25,.20][p.bot_level]
+            p.delay=STEP if not bot else [.30,.22,.18][p.bot_level]
             p.moving=true
             p.walk=0.
             p.from=p.pos
@@ -413,7 +470,7 @@ func player_step(p,dt,cmd):
         skill(p)
     if p.moving:
         p.walk+=dt
-        p.pos=p.from.lerp(point(p.cell),smoothstep(0.,GLIDE,p.walk))
+        p.pos=p.from.lerp(point(p.cell),clampf(p.walk/GLIDE,0.,1.))
         p.moving=p.walk<GLIDE
     # Follow the visible boss, including when only the boss moves.
     # Keep the last side on vertical alignment, ignoring subpixel lerp noise.
@@ -422,6 +479,11 @@ func player_step(p,dt,cmd):
         p.face=signi(roundi(dx))
 
 func step(dt,commands):
+    if phase=="travel":
+        timer-=dt
+        if timer<=0.:
+            enter_fight()
+        return
     if phase=="intro":
         timer-=dt
         if timer<=0:

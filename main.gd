@@ -8,7 +8,7 @@ var sync_left=0.0
 var connection_timer=0.0
 var ui_lock=false
 var dirty=true
-var tapped=Vector2i.ZERO
+var tapped=[]
 var last_dir=Vector2i.ZERO
 var priority=Vector2i.ZERO
 const KEYS={KEY_UP:Vector2i.UP,KEY_LEFT:Vector2i.LEFT,KEY_DOWN:Vector2i.DOWN,KEY_RIGHT:Vector2i.RIGHT}
@@ -42,7 +42,7 @@ func to_title():
     me=1
     screen="title"
     help=false
-    tapped=Vector2i.ZERO
+    tapped=[]
     pending=0
     connecting=false
     confirm_leave=false
@@ -153,7 +153,7 @@ func receive_frame(data:PackedByteArray):
         buttons.clear()
         pending=0
         last_dir=Vector2i.ZERO
-        tapped=Vector2i.ZERO
+        tapped=[]
         pilots.clear()
     connecting=false
     screen="run"
@@ -174,7 +174,6 @@ func team_cue(kind:String,_value:int):
 func dispatch_audio():
     if "roll" in raid.events:
         raid.events.erase("roll")
-        raid.events.erase("alarm")
         raid.announcements.append(["roll",0])
     if not raid.events.is_empty():
         receive_audio(raid.events)
@@ -192,14 +191,20 @@ func dispatch_audio():
     raid.clear_audio()
 
 @rpc("any_peer","call_remote","reliable")
-func command_remote(round_id:int,move:Vector2i,bits:int,press:Vector2i):
+func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
     var id=multiplayer.get_remote_sender_id()
     if me!=1 or not raid.party.has(id) or raid.phase!="battle" or raid.run.round!=round_id:
         return
     if move!=Vector2i.ZERO and move not in Raid.Grid.DIR:
         return
-    var previous=input_by_id.get(id,[Vector2i.ZERO,0,Vector2i.ZERO])
-    input_by_id[id]=[move,previous[1]|(bits&10),press if press in Raid.Grid.DIR else previous[2]]
+    var previous=input_by_id.get(id,[Vector2i.ZERO,0,[]])
+    var buffered:Array=previous[2]
+    for dir in presses.slice(0,Raid.INPUT_BUFFER):
+        if dir is Vector2i and dir in Raid.Grid.DIR:
+            if buffered.size()>=Raid.INPUT_BUFFER:
+                buffered.pop_back()
+            buffered.append(dir)
+    input_by_id[id]=[move,previous[1]|(bits&10),buffered]
 
 @rpc("any_peer","call_remote","reliable")
 func lobby_remote(role:int,ready:bool):
@@ -231,7 +236,7 @@ func begin_run(index):
     bot_setup_open=false
     if raid.phase=="lobby":
         raid.add_bots(bot_count,bot_roles,bot_levels)
-    tapped=Vector2i.ZERO
+    tapped=[]
     raid.start(index,difficulty)
     dirty=true
     sync_left=0
@@ -382,8 +387,10 @@ func _input(e):
         return
     if e is InputEventKey:
         if e.physical_keycode in KEYS:
-            tapped=KEYS[e.physical_keycode]
-            priority=tapped
+            priority=KEYS[e.physical_keycode]
+            if tapped.size()>=Raid.INPUT_BUFFER:
+                tapped.pop_back()
+            tapped.append(priority)
         elif e.physical_keycode==KEY_Z:
             pending|=8
         elif e.physical_keycode==KEY_X:
@@ -400,7 +407,7 @@ func _process(_dt):
     steam_room.poll()
 
 func _physics_process(dt):
-    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["intro","battle","clear"] else 2)
+    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["intro","battle","clear","travel"] else 2)
     anim+=dt
     shake=maxf(0,shake-32*dt)
     queue_redraw()
@@ -412,16 +419,16 @@ func _physics_process(dt):
         pilots.clear()
         return
     sync_left-=dt
-    var command=[Vector2i.ZERO,0,Vector2i.ZERO]
+    var command=[Vector2i.ZERO,0,[]]
     if raid.phase=="battle" and not (confirm_leave or help or ui_lock):
         command=controls()
     if me!=1:
         advance_flight(dt)
-        if raid.phase=="battle" and (command[0]!=last_dir or command[1] or command[2]!=Vector2i.ZERO):
+        if raid.phase=="battle" and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
             command_remote.rpc_id(1,raid.run.round,command[0],command[1],command[2])
             last_dir=command[0]
         pending=0
-        tapped=Vector2i.ZERO
+        tapped=[]
         return
     if not net and (confirm_leave or help):
         return
@@ -430,13 +437,13 @@ func _physics_process(dt):
     else:
         input_by_id[me]=command
         pending=0
-        tapped=Vector2i.ZERO
+        tapped=[]
         var previous=raid.phase
         raid.step(dt,input_by_id)
         advance_flight(dt)
         for cmd in input_by_id.values():
             cmd[1]=0
-            cmd[2]=Vector2i.ZERO
+            cmd[2]=[]
         if previous!=raid.phase:
             buttons.clear()
             if raid.phase=="intro":

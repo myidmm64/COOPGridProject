@@ -63,8 +63,9 @@ func build():
     spells=grid("spells")
     bursts=grid("bursts")
     assert(heroes[0].get_size()==flight[0].get_size())
-    for i in 2:
+    for i in 5:
         grounds.append(load("res://sprites/court%d.png"%i))
+    for i in 2:
         skies.append(load("res://sprites/sky%d.png"%i))
 
 func burst(row,progress):

@@ -63,6 +63,8 @@ func _initialize():
     r.step(8.,{})
     check(r.phase=="report" and r.stage==0,"report waits for host")
     r.continue_raid()
+    check(r.phase=="travel","stage travel before intro")
+    r.step(Raid.TRAVEL_TIME+.01,{})
     check(r.phase=="intro" and r.stage==1 and p.counters==1 and p.damage==0,"continue resets encounter stats")
     r.step(2.,{})
     p.hp=0
@@ -77,8 +79,9 @@ func _initialize():
     check(clone.state()==r.state(),"state sync")
     r=Raid.new()
     r.rng.seed=32
-    r.add_bots(4,[0,1,2,3])
+    r.add_bots(4,[0,1,2,3],[2,2,2,2])
     for difficulty in 3:
+        r.rng.seed=32
         r.start(difficulty%2,difficulty)
         var seen=[]
         var bursts={}
@@ -91,7 +94,7 @@ func _initialize():
             if r.phase=="battle" and r.stage not in seen:
                 seen.append(r.stage)
             if r.boss.mode=="core":
-                bursts[r.boss.count]=true
+                bursts[r.stage]=true
             broken=broken or not r.run.holes.is_empty()
             moved=moved or r.boss.cell!=Raid.Grid.CENTER
             if r.phase in ["victory","defeat"]:
@@ -99,7 +102,7 @@ func _initialize():
         print(difficulty," ",seen," ",r.phase," ",r.run.time+r.clock)
         var expected=range(Raid.BOSS_COUNT).map(func(i):return (difficulty%2+i)%Raid.BOSS_COUNT)
         check(seen==expected,"order")
-        check(bursts.has(5) and bursts.has(6) and moved and broken,"boss patterns")
+        check(bursts.size()==Raid.BOSS_COUNT and moved and broken,"boss patterns")
         check(r.phase=="victory","five bosses")
         check(r.party.values().all(func(a):return a.total>0 and a.damage>0),"damage totals")
     r.regroup()

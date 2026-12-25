@@ -41,8 +41,7 @@ const ALLY_OPACITY=.25
 const BOSS_SCALE=1.5
 const BOSS_COLORS=[Color("c18c68"),Color("a38cbd"),Color("81ad87"),Color("80afb6"),Color("c49770")]
 const BOARD_COLORS=[Color("392735"),Color("29263e"),Color("243535"),Color("202e42"),Color("302640")]
-const BACKGROUND_TINTS=[Color.WHITE,Color.WHITE,Color("a0c9a4"),Color("93c1ce"),Color("c5a3d4")]
-const BACKGROUNDS=[0,1,0,1,1]
+const TERRAIN_LINES=[Color("a55738"),Color("6e709c"),Color("48734d"),Color("5686a3"),Color("9168ab")]
 var factor=UI_SCALE
 var drawing_arena=false
 var screen="title"
@@ -168,7 +167,7 @@ func portrait(role,pos):
 	layer(UI_SCALE)
 
 func scenery(n):
-	draw_texture(art.grounds[BACKGROUNDS[n]],Vector2.ZERO,BACKGROUND_TINTS[n])
+	draw_texture(art.grounds[n],Vector2.ZERO,Color.WHITE)
 	box(0,0,640,360,Color("100d2b62"))
 	# Drift behind the warning layer. Leave landing sites and safe pads clear.
 	for i in 31:
@@ -328,7 +327,7 @@ func guide():
 	panel(69,17,502,324,INK)
 	center(320,31,"별숲 원정대   /   전투 안내",GOLD,19)
 	var tips=[
-		["방향키","한 번 누르면 한 칸, 누르고 있으면 연속 이동"],
+		["방향키","다음 두 방향을 미리 입력할 수 있음"],
 		["눈금","밟으면 눈금만큼 발사 · 빈칸은 1발 · 6초마다 복원"],
 		["Z","마력탄 적중으로 게이지를 100% 채우고 직업 스킬 사용"],
 		["빨간 칸","테두리의 시간이 다 되기 전에 안전한 칸으로 이동"],
@@ -374,6 +373,29 @@ func rolling_die(at,cell,count,left,tint):
 			var size=1.45+1.05*(1.-fade)
 			box(p.x-size,p.y-size,2*size,2*size,dot)
 
+func terrain_gap(at):
+	var color=TERRAIN_LINES[raid.stage]
+	var area=Rect2(at-Vector2(25,24),Vector2(50,48))
+	draw_rect(area,Color("0a1322e8").lerp(color,.13))
+	draw_rect(area,color.darkened(.4),false,1.)
+	var corner=area.position+Vector2(3,3)
+	match raid.stage:
+		0:
+			for i in 4:
+				draw_line(corner+Vector2(0.,9.*i),corner+Vector2(44.,9.*i+6.),color.darkened(.28),2.)
+		1:
+			draw_arc(at,15.,.44,4.9,17,color,.9)
+			spark(at+Vector2(6,-4),color,2)
+		2:
+			for i in 4:
+				var y=at.y-12+i*8
+				draw_polyline(PackedVector2Array([Vector2(at.x-22,y),Vector2(at.x-8,y+5),Vector2(at.x+5,y-3),Vector2(at.x+21,y+4)]),color,1.)
+		3:
+			draw_polyline(PackedVector2Array([at+Vector2(-21,12),at+Vector2(-6,-12),at+Vector2(7,-5),at+Vector2(19,-20)]),color,2.)
+		4:
+			center(at.x,at.y-10,"×",color,15)
+			draw_rect(area.grow(-7),color.darkened(.33),false,1.)
+
 func board():
 	var b=raid.boss
 	var mine=raid.party[me]
@@ -384,6 +406,11 @@ func board():
 	for x in [31,609]:
 		for y in [54,310]:
 			spark(Vector2(x,y),GOLD,3)
+	for y in Raid.Grid.AREA.size.y:
+		for x in Raid.Grid.AREA.size.x:
+			var c=Vector2i(x,y)
+			if Raid.Grid.TERRAIN[raid.stage][y][x]==".":
+				terrain_gap(Raid.point(c)/1.5)
 	for c in raid.run.holes:
 		var pit=Raid.point(c)/1.5
 		box(pit.x-25,pit.y-24,50,48,Color("0e0b18"))
@@ -446,6 +473,37 @@ func board():
 			draw_rect(Rect2(x+1,y+1,48,46),GOLD,false,2)
 		if cell==b.cell:
 			draw_rect(Rect2(x+1,y+1,48,46),RED,false,2)
+	if b.mode=="core":
+		party_markers()
+
+func party_markers():
+	var b=raid.boss
+	for cell in b.pads:
+		var at=Raid.point(cell)/1.5
+		draw_rect(Rect2(at-Vector2(23,22),Vector2(46,44)),GOLD,false,2)
+		if raid.stage==4:
+			for id in b.goals:
+				if b.goals[id]==cell and raid.party.has(id):
+					var color=GOLD if id==me else CLASS[raid.party[id].role]
+					var label="P%d · %d"%[raid.party[id].slot+1,b.faces[cell]]
+					box(at.x-22,at.y-20,40,13,INK)
+					center(at.x-2,at.y-21,label,color,10)
+		else:
+			draw_arc(at,16.+sin(anim*10.)*2,0,TAU,24,GOLD,2)
+	for id in b.marked:
+		if raid.party.has(id) and raid.party[id].hp>0:
+			var at=raid.party[id].pos/1.5
+			draw_arc(at,35.,0.,TAU,32,Color("b0b1ffa9"),2.)
+	for pair in b.pairs:
+		if not raid.party.has(pair[0]) or not raid.party.has(pair[1]):
+			continue
+		var a=raid.party[pair[0]]
+		var ally=raid.party[pair[1]]
+		if a.hp>0 and ally.hp>0:
+			var color=GREEN if Raid.Grid.distance(a.cell,ally.cell)<=2 else RED
+			draw_dashed_line(a.pos/1.5,ally.pos/1.5,color,2.,5.)
+			for p in [a,ally]:
+				draw_arc(p.pos/1.5,14.,.15,TAU-.15,24,color,1.5)
 
 # Local impact recoil is display-only. Keep the board, HUD and simulation still.
 func recoil():
@@ -578,6 +636,16 @@ func particles():
 		if e[1]=="guard" or e[1]=="rescue":
 			sprite(art.burst(2 if e[1]=="guard" else 3,t),e[0],1.5)
 			continue
+		if e[1]=="damage" and e[8]==me:
+			var size=19 if e[7] else 15
+			var tint=GOLD if e[7] else MILK
+			var at=e[0]+Vector2(18. if e[7] else -18.,-42.-t*28.)
+			at.y=maxf(at.y,86.)
+			var opacity=minf(1.,(1.-t)*3.8)
+			for offset in [Vector2(-1,0),Vector2(1,0),Vector2(0,-1),Vector2(0,1)]:
+				center(at.x+offset.x,at.y+offset.y,e[3],Color(INK,opacity),size)
+			center(at.x,at.y,e[3],Color(tint,opacity),size)
+			continue
 		if e[1]!="hit":
 			continue
 		var alpha=1. if e[8]==me else ALLY_OPACITY
@@ -588,8 +656,6 @@ func particles():
 			for a in [-.8,.24,.8]:
 				var ray=d.rotated(a)
 				draw_line(e[0]+ray*(6+t*38),e[0]+ray*(22+t*16),Color(GOLD,1.-2.*t),2.)
-		if e[7] and e[8]==me:
-			center(e[0].x,e[0].y-32-t*34,e[3],GOLD,17)
 
 func counter_banner():
 	for effect in raid.effects:
@@ -765,6 +831,39 @@ func end_screen(win):
 	else:
 		center(520,300,"방장 선택 대기",BLUE)
 
+func travel_scene():
+	var destination=(raid.run.first+raid.run.leg)%Raid.BOSS_COUNT
+	var t=clampf(1.-raid.timer/Raid.TRAVEL_TIME,0.,1.)
+	var stride=smoothstep(0.,1.,t)
+	var scroll=round(640.*stride)
+	draw_texture(art.grounds[raid.stage],Vector2(-scroll,0))
+	draw_texture(art.grounds[destination],Vector2(640-scroll,0))
+	box(0,0,640,360,Color("0e152b94"))
+	var amber=BOSS_COLORS[destination].lightened(.38)
+	var gate=Vector2(round(682.-scroll),195)
+	draw_arc(gate,68.,-PI,0,40,Color(amber,.72),4.)
+	draw_arc(gate,58.,-PI,0,36,Color(amber,.48),2.)
+	for side in [-1,1]:
+		box(gate.x+side*67-2,gate.y,4,72,Color(amber,.69))
+		box(gate.x+side*58-1,gate.y,2,72,Color(amber,.48))
+	for i in 16:
+		var trail_x=fposmod(i*119.-720.*stride,640.)
+		var trail_y=104.+float((i*37)%156)
+		box(trail_x,trail_y,13+i%4*6,1,Color(amber,sin(PI*t)*.31))
+	var players=raid.party.values()
+	players.sort_custom(func(a,b):return a.slot<b.slot)
+	for p in players:
+		var hop=round(3.*sin(anim*18.+p.slot))
+		var pos=Vector2(round(-40.+stride*635.-p.slot*31),208.+p.slot%2*24+hop)
+		var pose=1+posmod(int(anim*12.+p.slot),3)
+		sprite(art.flight[p.role*4+pose],pos,.5)
+	box(0,0,640,54,Color(INK,.86))
+	box(0,306,640,54,Color(INK,.86))
+	center(320,27,"다음 상대   ·   "+Raid.NAMES[destination],MILK,16)
+	bar(206,324,228,4,t,amber)
+	var cover=smoothstep(.72,1.,t)
+	box(0,0,640,360,Color(INK,cover))
+
 func clear_scene():
 	var t=Raid.CLEAR_TIME-raid.timer
 	var at=raid.boss.pos
@@ -801,6 +900,8 @@ func _draw():
 		steam_screen()
 	elif raid.phase=="lobby":
 		lobby()
+	elif raid.party.has(me) and raid.phase=="travel":
+		travel_scene()
 	elif raid.party.has(me):
 		scenery(raid.stage)
 		if raid.phase=="battle":
