@@ -359,7 +359,7 @@ func _input(e):
 
 func impact(key):
     sound.play(key)
-    if key in ["counter","ult","hurt","hit","clear"]:
+    if key in ["counter","ult","volley","nova","chorus","hurt","hit","clear"]:
         shake=maxf(shake,1.15 if key=="hit" else 3.7)
 
 func _process(_dt):
@@ -368,8 +368,6 @@ func _process(_dt):
 func _physics_process(dt):
     sound.select_score(raid.stage if screen=="run" and raid.phase in ["intro","battle","clear"] else 2)
     anim+=dt
-    if freeze<=0 and (net or not (confirm_leave or help)):
-        advance_flight(dt)
     shake=maxf(0,shake-15*dt)
     queue_redraw()
     if connecting:
@@ -377,12 +375,14 @@ func _physics_process(dt):
         if connection_timer<=0:
             disconnected()
     if screen!="run":
+        pilots.clear()
         return
     sync_left-=dt
     var command=[Vector2i.ZERO,0,Vector2i.ZERO]
     if raid.phase=="battle" and not (confirm_leave or help or ui_lock):
         command=controls()
     if me!=1:
+        advance_flight(dt)
         if raid.phase=="battle" and (command[0]!=last_dir or command[1] or command[2]!=Vector2i.ZERO):
             command_remote.rpc_id(1,raid.run.round,command[0],command[1],command[2])
             last_dir=command[0]
@@ -399,6 +399,7 @@ func _physics_process(dt):
         tapped=Vector2i.ZERO
         var previous=raid.phase
         raid.step(dt,input_by_id)
+        advance_flight(dt)
         for cmd in input_by_id.values():
             cmd[1]=0
             cmd[2]=Vector2i.ZERO

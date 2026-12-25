@@ -1,9 +1,11 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"blade":-21,"arrow":-18,"orb":-21,"bell":-22,"hit":-23,"counter":-6,
-    "roll":-12,"hurt":-11,"alarm":-14,"ult":-15,"clear":-8,"select":-9}
-const SPACING={"hit":135,"bell":340,"orb":180,"arrow":160,"blade":250,"ult":1100,"alarm":410,"roll":800}
+const GAIN={"blade":-18,"arrow":-14,"orb":-22,"bell":-18,"hit":-22,"counter":-6,
+    "roll":-9,"hurt":-11,"alarm":-15,"ult":-12,"volley":-8,"nova":-8,"chorus":-12,
+    "clear":-8,"select":-11}
+const SPACING={"hit":130,"bell":290,"orb":240,"arrow":155,"blade":190,"ult":500,
+    "volley":450,"nova":650,"chorus":850,"alarm":850,"roll":700}
 var sounds={}
 var last_play={}
 var track=-1
