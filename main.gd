@@ -201,7 +201,7 @@ func dispatch_audio():
 @rpc("any_peer","call_remote","reliable")
 func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
     var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or raid.phase!="battle" or raid.run.round!=round_id:
+    if me!=1 or not raid.party.has(id) or raid.phase not in ["battle","loot"] or raid.run.round!=round_id:
         return
     if move!=Vector2i.ZERO and move not in Raid.Grid.DIR:
         return
@@ -294,10 +294,6 @@ func activate(action):
                 DisplayServer.clipboard_set(str(steam_room.lobby_id))
                 message="Steam 로비 ID를 복사했습니다."
             "start": begin_run(chosen)
-            "continue_raid":
-                if me==1:
-                    raid.continue_raid()
-                    dirty=true
             "retry":
                 if me==1 and raid.phase=="defeat":
                     raid.retry()
@@ -337,7 +333,7 @@ func _input(e):
     if developer_tools.open():
         if e is InputEventMouse:
             return
-        if screen!="run" or raid.phase!="battle":
+        if screen!="run" or raid.phase not in ["battle","loot"]:
             return
     if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
         ui_lock=false
@@ -383,14 +379,14 @@ func _input(e):
             if e.keycode in [KEY_ENTER,KEY_Z]:
                 solo()
             return
-        if screen=="run" and raid.phase!="battle" and not help and not confirm_leave:
+        if screen=="run" and raid.phase not in ["battle","loot"] and not help and not confirm_leave:
             if raid.phase=="lobby":
                 if e.keycode in [KEY_LEFT,KEY_RIGHT]:
                     activate("class_prev" if e.keycode==KEY_LEFT else "class_next")
                 elif e.keycode in [KEY_ENTER,KEY_Z]:
                     activate("start" if me==1 else "ready")
-            elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory","report"]:
-                activate("continue_raid" if raid.phase=="report" else ("retry" if raid.phase=="defeat" else "again"))
+            elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory"]:
+                activate("retry" if raid.phase=="defeat" else "again")
             return
     if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 
@@ -401,7 +397,7 @@ func _input(e):
                 return
     if screen!="run" or help or confirm_leave:
         return
-    if raid.phase!="battle":
+    if raid.phase not in ["battle","loot"]:
         return
     if e is InputEventKey:
         if e.physical_keycode in KEYS:
@@ -425,7 +421,7 @@ func _process(_dt):
     steam_room.poll()
 
 func _physics_process(dt):
-    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["intro","battle","clear","travel"] else 2)
+    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["intro","battle","clear","loot","report","travel"] else 2)
     anim+=dt
     shake=maxf(0,shake-32*dt)
     queue_redraw()
@@ -438,11 +434,11 @@ func _physics_process(dt):
         return
     sync_left-=dt
     var command=[Vector2i.ZERO,0,[]]
-    if raid.phase=="battle" and not (confirm_leave or help or ui_lock):
+    if raid.phase in ["battle","loot"] and not (confirm_leave or help or ui_lock):
         command=controls()
     if me!=1:
         advance_flight(dt)
-        if raid.phase=="battle" and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
+        if raid.phase in ["battle","loot"] and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
             command_remote.rpc_id(1,raid.run.round,command[0],command[1],command[2])
             last_dir=command[0]
         pending=0

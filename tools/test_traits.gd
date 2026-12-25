@@ -21,6 +21,8 @@ func _initialize():
         var p=r.party[1]
         var pilot=Flight.new()
         var index=0
+        var expected_damage=0
+        var expected_energy=0.
         verify(p.hp==120 and p.max==120,"shared health")
         for dir in [Vector2i.LEFT,Vector2i.UP,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.RIGHT,Vector2i.DOWN]:
             r.zones[p.cell+dir]=3
@@ -35,9 +37,13 @@ func _initialize():
                 index+=1
                 var expected=1 if p.pos.x<=r.boss.pos.x else -1
                 verify(pilot.facing==expected,"retreat, crossing and vertical")
-            verify(r.bullets.size()==3 and r.bullets.all(func(b):return b[2]==12),"common shots")
+            var dist=Raid.Grid.distance(p.cell,r.boss.cell)
+            var power=[15 if dist<=2 else 11,15 if dist>=5 else 11,10,12][role]
+            verify(r.bullets.size()==3 and r.bullets.all(func(b):return b[2]==power),"role shots")
+            expected_damage+=3*power
+            expected_energy+=3*(1.44 if role==3 else 1.25)
             r.advance_bullets(1.)
-        verify(p.energy==30 and p.damage==288,"common charge")
+        verify(is_equal_approx(p.energy,expected_energy) and p.damage==expected_damage,"common charge")
         for dx in [160,0,-160,0,160]:
             r.boss.pos=p.pos+Vector2(dx,100)
             var last=p.face
@@ -50,11 +56,11 @@ func _initialize():
         r.boss.hazard=[p.cell]
         r.boss.mode="counter"
         r.counter(p)
-        verify(p.energy==38 and p.cd[1]==5. and r.boss.song==0,"common counter")
+        verify(is_equal_approx(p.energy,expected_energy+8.) and p.cd[1]==5. and r.boss.song==0,"common counter")
         p.energy=100.
         r.skill(p)
         verify(p.energy==0 and Raid.CAST_SOUND[role] in r.personal[1] and Raid.CAST_SOUND[role] not in r.events and not r.announcements.any(func(x):return x[0]=="voice"),"skill")
-        verify(r.bullets.size()==[1,18,1,1][role] and r.bullets[0][2]==[240,24,330,125][role],"skill payload")
+        verify(r.bullets.size()==[1,18,1,1][role] and r.bullets[0][2]==[350,19,300,275][role],"skill payload")
         verify((r.boss.song>0)==(role==3),"song only on support skill")
     var raid=Raid.new()
     raid.add_player(1,0)

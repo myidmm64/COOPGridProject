@@ -59,10 +59,10 @@ func _initialize():
     r.step(DT,{})
     check(r.phase=="clear","clear animation")
     r.step(3.,{})
-    check(r.phase=="report" and r.stage==0,"per-boss report")
-    r.step(8.,{})
-    check(r.phase=="report" and r.stage==0,"report waits for host")
-    r.continue_raid()
+    check(r.phase=="loot" and r.stage==0,"post-boss loot")
+    r.step(Raid.LOOT_TIME+.01,{})
+    check(r.phase=="report" and r.run.awards.size()==2,"report and one loot per player")
+    r.step(Raid.REPORT_TIME+.01,{})
     check(r.phase=="travel","stage travel before intro")
     r.step(Raid.TRAVEL_TIME+.01,{})
     check(r.phase=="intro" and r.stage==1 and p.counters==1 and p.damage==0,"continue resets encounter stats")
@@ -89,8 +89,6 @@ func _initialize():
         var moved=false
         for i in 45000:
             r.step(DT,{})
-            if r.phase=="report":
-                r.continue_raid()
             if r.phase=="battle" and r.stage not in seen:
                 seen.append(r.stage)
             if r.boss.mode=="core":

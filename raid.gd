@@ -8,10 +8,10 @@ const BOSS_COUNT=5
 const BOSS_HP=[8900,10500,11300,12000,12600]
 const ROLES=["전사","궁수","마법사","서포터"]
 const SKILLS=[
-    ["파성 참격","강타와 추가 무력화"],
-    ["유성 연사","고속 화살 18발 발사"],
-    ["별의 폭발","별빛 폭발 · 주변 빈칸 복원"],
-    ["새벽의 합창","9초간 팀 피해 +30%"]]
+    ["파성 참격","근접 강화 · Z로 무력화"],
+    ["유성 연사","장거리 강화 · Z로 연사"],
+    ["별의 폭발","높은 눈금 강화 · Z로 복원"],
+    ["새벽의 합창","동료와 함께 충전 · Z로 강화"]]
 const NAMES = ["용광로의 수호자 · 브론","달빛 나방 · 루네","가시 정원의 모라","거울 기사 베일","주사위 사서 녹스"]
 const SPAWN=[Vector2i(2,2),Vector2i(8,2),Vector2i(3,3),Vector2i(7,3)]
 const CENTER=Vector2(480,273)
@@ -27,7 +27,13 @@ var glide_duration=GLIDE
 var buffer_slots=INPUT_BUFFER
 var motion_curve=0
 const INTRO=1.9
-const CLEAR_TIME=2.9
+const CLEAR_TIME=1.65
+const LOOT_TIME=8.
+const REPORT_TIME=2.8
+const LOOT_CELLS=[Vector2i(3,0),Vector2i(7,4),Vector2i(7,0),Vector2i(3,4)]
+const LOOT_NAMES=["별빛 배지","영창의 구슬","반격의 고리","수호의 잎"]
+const LOOT_DESCRIPTIONS=["다음 전투 시작 게이지 +10","적중 게이지 +0.15","카운터 재사용 -0.25초","최대 체력 +5"]
+const LOOT_ICONS=[10,6,8,12]
 const RESCUE_TIME=2.4
 const COUNTER_COOLDOWN=5.
 var stage=0
@@ -105,6 +111,7 @@ func start(n,difficulty=1):
         p.total=0
         p.counters=0
         p.rescues=0
+        p.items=[0,0,0,0]
     enter_fight()
 
 func retry():
@@ -115,6 +122,9 @@ func retry():
 
 func continue_raid():
     if phase!="report":
+        return
+    if run.leg+1>=BOSS_COUNT:
+        phase="victory"
         return
     run.time+=clock
     run.leg+=1
@@ -130,6 +140,8 @@ func enter_fight():
     run.round+=1
     run.holes=[]
     run.rolling={}
+    run.loot=[]
+    run.awards={}
     run.refresh=6.
     phase="intro"
     timer=INTRO
@@ -152,8 +164,10 @@ func enter_fight():
         var cell=SPAWN[p.slot]
         if not zones.has(cell):
             cell=Mechanics.nearest(zones.keys(),cell)
-        p.merge({"energy":0.,"damage":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
-            "hp":MAX_HP,"max":MAX_HP,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"cutin":0.,
+        var items=p.get("items",[0,0,0,0])
+        var max_hp=MAX_HP+5*items[3]
+        p.merge({"energy":10.*items[0],"damage":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
+            "hp":max_hp,"max":max_hp,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"cutin":0.,
             "moving":false,"aim":point(cell).direction_to(CENTER),"face":1 if cell.x<Grid.CENTER.x else -1,
             "down":0.,"pips":0,"queued":[],"previous":cell,"spent_dice":0},true)
 
@@ -196,10 +210,10 @@ func event(kind):
 
 
 const SKILL_INFO=[
-    ["강타 240 · 무력화 추가","보스의 무력화 직전에 사용"],
-    ["18발 연사 · 한 발당 피해 24","무력화 중 집중 공격"],
-    ["폭발 피해 330","인접한 빈칸의 눈금을 다시 굴림"],
-    ["빛의 탄환 125 · 피해 증가 30%","9초간 파티 전체에 적용"]]
+    ["2칸 이내 기본 탄 피해 +3","짧은 탄도와 무력화 강타"],
+    ["5칸 이상 기본 탄 피해 +3","빠른 탄속과 18발 연사"],
+    ["4 이상 눈금은 기본 탄 강화","Z를 쓰면 주변 소모 칸 복원"],
+    ["동료 곁에서 적중 충전량 증가","Z로 6초간 파티 피해 +8%"]]
 const CAST_SOUND=["ult","volley","nova","chorus"]
 
 func chase(cell,goal):
@@ -267,8 +281,10 @@ func shoot(p,count,power,skill=false):
     var origin=point(p.cell)-Vector2(0,11)
     var enemy=boss
     for i in count:
-        var delay=.035*i
+        var delay=(.022 if p.role==1 else .035)*i
         var length=.22+origin.distance_to(enemy.pos)*.00047
+        if not skill and p.role in [0,1]:
+            length*=.62 if p.role==0 else .77
         bullets.append([origin,p.peer,power,-delay,length,(i-(count-1)*.5)*14,skill,p.role,enemy.pos,p.pips,origin,origin])
     if skill:
         p.cutin=1.35
@@ -279,7 +295,13 @@ func shoot(p,count,power,skill=false):
 func arrive(p):
     p.pips=die_available(p,p.cell)
     p.spent_dice|=die_bit(p.cell)
-    shoot(p,maxi(1,p.pips),SHOT_POWER)
+    var power=SHOT_POWER
+    var distance=Grid.distance(p.cell,boss.cell)
+    match p.role:
+        0: power=15 if distance<=2 else 11
+        1: power=15 if distance>=5 else 11
+        2: power=13 if p.pips>=4 else 10
+    shoot(p,maxi(1,p.pips),power)
 
 func skill(p):
     if p.energy<100:
@@ -287,23 +309,23 @@ func skill(p):
     p.energy=0.
     match p.role:
         0:
-            shoot(p,1,240,true)
+            shoot(p,1,350,true)
             if boss.mode!="groggy":
                 boss.stun=minf(100,boss.stun+20./party.size())
-        1: shoot(p,18,24,true)
+        1: shoot(p,18,19,true)
         2:
-            shoot(p,1,330,true)
+            shoot(p,1,300,true)
             for c in zones:
                 if beside(p.cell,c) and die_available(p,c)==0:
                     set_die(c,rng.randi_range(1,6))
         3:
-            shoot(p,1,125,true)
-            boss.song=maxf(boss.song,9.)
+            shoot(p,1,275,true)
+            boss.song=maxf(boss.song,6.)
 
 func counter(p):
     if p.cd[1]>0:
         return
-    p.cd[1]=COUNTER_COOLDOWN
+    p.cd[1]=maxf(2.,COUNTER_COOLDOWN-.25*p.get("items",[0,0,0,0])[2])
     p.cast=.34
     if boss.mode=="counter" and p.cell in boss.hazard:
         Mechanics.rest(boss,1.05)
@@ -339,7 +361,7 @@ func advance_bullets(dt):
         if boss.mode=="groggy":
             scale*=1.8
         if boss.song>0:
-            scale*=1.3
+            scale*=1.08
         if enemy.ward:
             var from_boss=shot[0]-point(enemy.cell)
             if from_boss.dot(Vector2(Grid.DIR[enemy.side]))>0.:
@@ -356,7 +378,10 @@ func advance_bullets(dt):
             private_sound(p.peer,"hit")
         boss.flash=.07
         if not shot[6]:
-            p.energy=minf(100,p.energy+1.25)
+            var charge=1.25+.15*p.get("items",[0,0,0,0])[1]
+            if p.role==3 and (party.size()==1 or party.values().any(func(ally):return ally!=p and ally.hp>0 and Grid.distance(p.cell,ally.cell)<=2)):
+                charge+=.19
+            p.energy=minf(100,p.energy+charge)
             if boss.mode!="groggy":
                 boss.stun=minf(100,boss.stun+.066/party.size())
         var contact=enemy.pos+(shot[0]-enemy.pos).normalized()*24
@@ -455,9 +480,9 @@ func player_step(p,dt,cmd):
     var buttons=cmd[1]
     if bot:
         buttons=0
-        if boss.mode=="counter" and p.cell in boss.hazard and boss.time<[.39,.68,1.0][p.bot_level]:
+        if phase=="battle" and boss.mode=="counter" and p.cell in boss.hazard and boss.time<[.39,.68,1.0][p.bot_level]:
             buttons|=2
-        if p.energy>=100:
+        if phase=="battle" and p.energy>=100:
             buttons|=8
     p.delay=maxf(0,p.delay-dt)
     if not bot:
@@ -470,7 +495,7 @@ func player_step(p,dt,cmd):
                     p.queued.pop_back()
                 p.queued.append(dir)
     if p.delay<=.0001:
-        var dir=bot_direction(p) if bot else cmd[0]
+        var dir=bot_move(p) if bot else cmd[0]
         while not bot and not p.queued.is_empty():
             var next=p.queued.pop_front()
             if can_enter(p.cell+next):
@@ -483,11 +508,12 @@ func player_step(p,dt,cmd):
             p.moving=true
             p.walk=0.
             p.from=p.pos
-            arrive(p)
+            if phase=="battle":
+                arrive(p)
             p.aim=Vector2(dir)
-    if buttons&2:
+    if phase=="battle" and buttons&2:
         counter(p)
-    if buttons&8:
+    if phase=="battle" and buttons&8:
         skill(p)
     if p.moving:
         p.walk+=dt
@@ -501,11 +527,83 @@ func player_step(p,dt,cmd):
         p.moving=p.walk<duration
     # Follow the visible boss, including when only the boss moves.
     # Keep the last side on vertical alignment, ignoring subpixel lerp noise.
-    var dx=boss.pos.x-p.pos.x
+    var dx=(boss.pos.x-p.pos.x) if phase=="battle" else p.aim.x
     if absf(dx)>.5:
         p.face=signi(roundi(dx))
 
+func selectable_loot(cell):
+    for item in run.loot:
+        if Grid.distance(cell,item.cell)==1:
+            return item.id
+    return -1
+
+func bot_move(p):
+    if phase=="battle":
+        return bot_direction(p)
+    if run.loot.is_empty():
+        return Vector2i.ZERO
+    var target=run.loot[p.slot%run.loot.size()].cell
+    if Grid.distance(p.cell,target)==1:
+        return Vector2i.ZERO
+    var choices=[]
+    for direction in Grid.DIR:
+        var cell=target+direction
+        if can_enter(cell):
+            choices.append(cell)
+    return route_to(p.cell,Mechanics.nearest(choices,p.cell)) if not choices.is_empty() else Vector2i.ZERO
+
+func reveal_loot():
+    phase="loot"
+    timer=LOOT_TIME
+    boss.cell=Vector2i(-1,-1)
+    Mechanics.rest(boss,0.)
+    boss.impact=[]
+    boss.slam=0.
+    for c in run.holes:
+        zones[c]=0
+    run.holes=[]
+    run.loot=[]
+    run.awards={}
+    for i in party.size():
+        run.loot.append({"id":(stage+i)%LOOT_NAMES.size(),"cell":LOOT_CELLS[i]})
+    for p in party.values():
+        p.hp=maxi(1,p.hp)
+        p.queued.clear()
+        p.delay=0.
+
+func award_loot():
+    var remaining=run.loot.map(func(item):return item.id)
+    var waiting=party.keys()
+    for item in run.loot:
+        var votes=waiting.filter(func(id):return selectable_loot(party[id].cell)==item.id)
+        if not votes.is_empty():
+            var winner=votes[rng.randi_range(0,votes.size()-1)]
+            run.awards[winner]=item.id
+            remaining.erase(item.id)
+            waiting.erase(winner)
+    for id in waiting:
+        if remaining.is_empty():
+            break
+        run.awards[id]=remaining.pop_at(rng.randi_range(0,remaining.size()-1))
+    for id in run.awards:
+        var actor=party[id]
+        actor.items[run.awards[id]]+=1
+    phase="report"
+    timer=REPORT_TIME
+
 func step(dt,commands):
+    if phase=="loot":
+        for p in party.values():
+            player_step(p,dt,commands.get(p.peer,[Vector2i.ZERO,0,[]]))
+        timer-=dt
+        if timer<=0.:
+            award_loot()
+        return
+    if phase=="report":
+        timer-=dt
+        if timer<=0.:
+            continue_raid()
+        return
     if phase=="travel":
         timer-=dt
         if timer<=0.:
@@ -523,7 +621,7 @@ func step(dt,commands):
             bullets.clear()
             effects.clear()
             run.rolling.clear()
-            phase="report" if run.leg+1<BOSS_COUNT else "victory"
+            reveal_loot()
         return
     if phase!="battle":
         return
