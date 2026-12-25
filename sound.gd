@@ -23,6 +23,8 @@ var volumes={}
 var alarm_choice=1
 var hurt_choice=0
 var original_hurt:AudioStream
+var chorus_choice=0
+var original_chorus:AudioStream
 var preview_player:AudioStreamPlayer
 var preview_key=""
 var preview_time=0.
@@ -64,6 +66,7 @@ func _ready():
     for key in GAIN:
         sounds[key]=bank.get_meta(key)
     original_hurt=sounds["hurt"]
+    original_chorus=sounds["chorus"]
     for name_key in TRACKS:
         var theme=load("res://audio/%s.wav"%name_key)
         theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
@@ -106,6 +109,11 @@ func set_hurt_choice(index):
     hurt_choice=clampi(index,0,3)
     var clip=load("res://audio/hurt/%d.wav"%hurt_choice) if hurt_choice>0 else original_hurt
     change_sample("hurt",clip)
+
+func set_chorus_choice(index):
+    chorus_choice=clampi(index,0,3)
+    var clip=load("res://audio/chorus/%d.wav"%chorus_choice) if chorus_choice>0 else original_chorus
+    change_sample("chorus",clip)
 
 func change_sample(key,clip):
     sounds[key]=clip

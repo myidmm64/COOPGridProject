@@ -11,6 +11,7 @@ const MOVEMENT=[
 const ALARMS=["없음","1번 · 목탁","2번 · 금속성","3번 · 저음형","4번 · 유리 균열",
     "5번 · 전자 펄스","6번 · 짧은 북소리","7번 · 마법 룬 충전","8번 · 돌판 마찰"]
 const HURT_SOUNDS=["기본 · 기존 피격음","1번 · 둔탁한 충격","2번 · 갑옷 충돌","3번 · 결정 파열"]
+const CHORUS_SOUNDS=["기존 · 새벽의 합창","1번 · 축복의 종","2번 · 온기의 파동","3번 · 수정의 울림"]
 const CHANNELS=[
     ["master","전체 음량"],["bgm","BGM 전체"],["sfx","효과음 전체"],
     ["forge","BGM · 용광로"],["moon","BGM · 달빛"],["home","BGM · 메뉴"],
@@ -78,6 +79,7 @@ func apply_audio():
         game.sound.set_volume_override(key,clampi(int(config.get_value("volume",key,Defaults.VOLUME.get(key,100))),0,150))
     game.sound.set_alarm_choice(clampi(int(config.get_value("audio","alarm",Defaults.ALARM)),0,ALARMS.size()-1))
     game.sound.set_hurt_choice(clampi(int(config.get_value("audio","hurt",Defaults.HURT)),0,HURT_SOUNDS.size()-1))
+    game.sound.set_chorus_choice(clampi(int(config.get_value("audio","chorus",Defaults.CHORUS)),0,CHORUS_SOUNDS.size()-1))
 
 func text_label(text_value,size=16):
     var node=Label.new()
@@ -152,6 +154,7 @@ func build_panel():
     var audio=make_list(tabs,"사운드")
     add_sound_choice(audio,"패턴 경고음",ALARMS,game.sound.alarm_choice,set_alarm,"alarm")
     add_sound_choice(audio,"캐릭터 피격음",HURT_SOUNDS,game.sound.hurt_choice,set_hurt,"hurt")
+    add_sound_choice(audio,"서포터 궁극기",CHORUS_SOUNDS,game.sound.chorus_choice,set_chorus,"chorus")
     for pair in CHANNELS:
         var key=pair[0]
         var listen=Callable() if key in ["master","bgm","sfx"] else game.sound.preview.bind(key)
@@ -221,5 +224,11 @@ func set_hurt(index):
     config.set_value("audio","hurt",index)
     game.sound.set_hurt_choice(index)
     game.sound.preview("hurt")
+    changed()
+
+func set_chorus(index):
+    config.set_value("audio","chorus",index)
+    game.sound.set_chorus_choice(index)
+    game.sound.preview("chorus")
     changed()
 
