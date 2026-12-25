@@ -29,7 +29,7 @@ var motion_curve=0
 const INTRO=1.9
 const CLEAR_TIME=1.65
 const LOOT_TIME=8.
-const REPORT_TIME=2.8
+const REPORT_TIME=1.0
 const LOOT_CELLS=[Vector2i(3,0),Vector2i(7,4),Vector2i(7,0),Vector2i(3,4)]
 const LOOT_NAMES=["별빛 배지","영창의 구슬","반격의 고리","수호의 잎"]
 const LOOT_DESCRIPTIONS=["다음 전투 시작 게이지 +10","적중 게이지 +0.15","카운터 재사용 -0.25초","최대 체력 +5"]
@@ -59,7 +59,7 @@ static func point(cell):
 
 func add_player(id,role,display_name=""):
     var label=display_name.strip_edges().replace("\n"," ").replace("\r"," ").left(20)
-    party[id]={"name":label,"role":role,"peer":id,"slot":party.size(),"bot_level":1,"ready":id<=1,"total":0,"counters":0,"rescues":0}
+    party[id]={"name":label,"role":role,"peer":id,"slot":party.size(),"bot_level":1,"ready":id<0,"total":0,"counters":0,"rescues":0}
 
 func add_bots(count: int, roles: Array=[], levels: Array=[]):
     var used_roles=[]
@@ -84,7 +84,7 @@ func configure(id,role,ready):
     if phase!="lobby" or not party.has(id) or role<0 or role>=ROLES.size():
         return
     party[id].role=role
-    party[id].ready=ready or id==1
+    party[id].ready=ready
 
 func prepared():
     return not party.is_empty() and party.values().all(func(p):return p.ready)
@@ -102,7 +102,7 @@ func regroup():
     var slot=0
     for p in party.values():
         p.slot=slot
-        p.ready=p.peer==1
+        p.ready=false
         slot+=1
 
 func start(n,difficulty=1):
@@ -120,8 +120,15 @@ func retry():
     run.retries+=1
     enter_fight()
 
+func vote(id,round_id,consent):
+    if phase=="report" and round_id==run.round and party.has(id) and id>0:
+        party[id].depart=consent
+
+func unanimous():
+    return not party.is_empty() and party.values().all(func(p):return p.depart)
+
 func continue_raid():
-    if phase!="report":
+    if phase!="report" or timer>0 or not unanimous():
         return
     if run.leg+1>=BOSS_COUNT:
         phase="victory"
@@ -540,6 +547,8 @@ func selectable_loot(cell):
 func bot_move(p):
     if phase=="battle":
         return bot_direction(p)
+    if phase=="report":
+        return Vector2i.ZERO
     if run.loot.is_empty():
         return Vector2i.ZERO
     var target=run.loot[p.slot%run.loot.size()].cell
@@ -564,7 +573,9 @@ func reveal_loot():
     run.holes=[]
     run.loot=[]
     run.awards={}
-    for i in party.size():
+    for c in zones:
+        zones[c]=0
+    for i in LOOT_CELLS.size():
         run.loot.append({"id":(stage+i)%LOOT_NAMES.size(),"cell":LOOT_CELLS[i]})
     for p in party.values():
         p.hp=maxi(1,p.hp)
@@ -588,6 +599,9 @@ func award_loot():
     for id in run.awards:
         var actor=party[id]
         actor.items[run.awards[id]]+=1
+        actor.depart=id<0
+        actor.queued.clear()
+    event("select")
     phase="report"
     timer=REPORT_TIME
 
@@ -600,8 +614,10 @@ func step(dt,commands):
             award_loot()
         return
     if phase=="report":
-        timer-=dt
-        if timer<=0.:
+        for p in party.values():
+            player_step(p,dt,commands.get(p.peer,[Vector2i.ZERO,0,[]]))
+        timer=maxf(0.,timer-dt)
+        if timer<=0. and unanimous():
             continue_raid()
         return
     if phase=="travel":

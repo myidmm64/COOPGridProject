@@ -98,6 +98,7 @@ func steam_connected(peer: MultiplayerPeer, hosting: bool):
         raid.run.first=chosen
         raid.run.difficulty=difficulty
         raid.add_player(1,selected,steam_room.display_name())
+        sync_setup()
         screen="run"
         connecting=false
         message=""
@@ -127,6 +128,7 @@ func left(id):
     raid.party.erase(id)
     input_by_id.erase(id)
     if raid.phase=="lobby":
+        sync_setup()
         var i=0
         for p in raid.party.values():
             p.slot=i
@@ -144,6 +146,7 @@ func register(role:int):
         net.disconnect_peer(id)
         return
     raid.add_player(id,clampi(role,0,3),steam_room.display_name(steam_id))
+    sync_setup()
     dirty=true
 
 @rpc("authority","call_remote","unreliable_ordered",1)
@@ -155,6 +158,8 @@ func receive_frame(data:PackedByteArray):
         return
     var old=raid.phase
     raid.read_state(values)
+    if raid.phase=="lobby" and (connecting or old!="lobby"):
+        selected=raid.party[me].role
     if old!=raid.phase:
         confirm_leave=false
         help=false
@@ -201,7 +206,7 @@ func dispatch_audio():
 @rpc("any_peer","call_remote","reliable")
 func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
     var id=multiplayer.get_remote_sender_id()
-    if me!=1 or not raid.party.has(id) or raid.phase not in ["battle","loot"] or raid.run.round!=round_id:
+    if me!=1 or not raid.party.has(id) or raid.phase not in ["battle","loot","report"] or raid.run.round!=round_id:
         return
     if move!=Vector2i.ZERO and move not in Raid.Grid.DIR:
         return
@@ -218,6 +223,7 @@ func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
 func lobby_remote(role:int,ready:bool):
     if me==1:
         raid.configure(multiplayer.get_remote_sender_id(),role,ready)
+        preview_bots()
         dirty=true
 
 func lobby_input(role,ready):
@@ -225,13 +231,14 @@ func lobby_input(role,ready):
         return
     selected=posmod(role,4)
     if me==1:
-        raid.configure(1,selected,true)
+        raid.configure(1,selected,ready)
+        preview_bots()
         dirty=true
     else:
         lobby_remote.rpc_id(1,selected,ready)
 
 func begin_run(index):
-    if me!=1 or not raid.prepared():
+    if me!=1 or raid.phase!="lobby" or not raid.prepared():
         return
     pilots.clear()
     if net:
@@ -252,7 +259,38 @@ func begin_run(index):
 
 func solo():
     raid.add_player(1,selected,steam_room.display_name())
-    begin_run(chosen)
+    screen="run"
+    buttons.clear()
+    message=""
+    sync_setup()
+
+func sync_setup():
+    if me!=1 or raid.phase!="lobby":
+        return
+    raid.stage=chosen
+    raid.run.first=chosen
+    raid.run.difficulty=difficulty
+    preview_bots()
+    for p in raid.party.values():
+        p.ready=false
+    dirty=true
+
+func preview_bots():
+    if raid.phase!="lobby":
+        return
+    var preview=Raid.new()
+    preview.party=raid.party.duplicate()
+    preview.add_bots(bot_count,bot_roles,bot_levels)
+    raid.run.roster=[]
+    for p in preview.party.values():
+        if p.peer<0:
+            raid.run.roster.append([p.role,p.bot_level])
+
+@rpc("any_peer","call_remote","reliable")
+func vote_remote(round_id:int,consent:bool):
+    if me==1:
+        raid.vote(multiplayer.get_remote_sender_id(),round_id,consent)
+        dirty=true
 
 func activate(action):
 
@@ -266,13 +304,13 @@ func activate(action):
                 bot_levels[index]=(bot_levels[index]+1)%BOT_LEVELS.size()
         return
     if action.begins_with("role"):
-        selected=int(action.right(1))
+        lobby_input(int(action.right(1)),false)
     else:
         match action:
             "difficulty": difficulty=(difficulty+1)%3
-            "class_prev": lobby_input(raid.party[me].role-1,false)
-            "class_next": lobby_input(raid.party[me].role+1,false)
-            "ready": lobby_input(raid.party[me].role,not raid.party[me].ready)
+            "class_prev": lobby_input(selected-1,false)
+            "class_next": lobby_input(selected+1,false)
+            "ready": lobby_input(selected,not raid.party[me].ready)
             "solo": solo()
             "bot_setup": bot_setup_open=true
             "bot_done": bot_setup_open=false
@@ -282,8 +320,6 @@ func activate(action):
                 screen="steam"
                 message=""
                 steam_room.initialize()
-            "steam_role_prev": selected=posmod(selected-1,4)
-            "steam_role_next": selected=(selected+1)%4
             "steam_host": start_steam(true)
             "steam_join": start_steam(false)
             "steam_invite":
@@ -293,27 +329,38 @@ func activate(action):
             "steam_copy":
                 DisplayServer.clipboard_set(str(steam_room.lobby_id))
                 message="Steam 로비 ID를 복사했습니다."
-            "start": begin_run(chosen)
+            "depart":
+                if raid.phase=="report":
+                    var consent=not raid.party[me].depart
+                    if me==1:
+                        raid.vote(me,raid.run.round,consent)
+                        dirty=true
+                    else:
+                        vote_remote.rpc_id(1,raid.run.round,consent)
             "retry":
                 if me==1 and raid.phase=="defeat":
                     raid.retry()
                     dirty=true
                     pilots.clear()
             "regroup":
-                if me==1 and net and raid.phase in ["victory","defeat"]:
+                if me==1 and raid.phase in ["victory","defeat"]:
                     raid.regroup()
-                    net.refuse_new_connections=false
-                    steam_room.lock_room(false)
+                    sync_setup()
+                    if net:
+                        net.refuse_new_connections=false
+                        steam_room.lock_room(false)
                     message=""
                     dirty=true
                     buttons.clear()
-            "again": begin_run(raid.run.first)
             "boss_prev": chosen=posmod(chosen-1,Raid.BOSS_COUNT)
             "boss_next": chosen=(chosen+1)%Raid.BOSS_COUNT
             "leave": to_title()
             "resume": confirm_leave=false
             "mute": sound.enabled=not sound.enabled
             "help": help=not help
+
+    if action in ["difficulty","boss_prev","boss_next","bot_done","bot_setup"]:
+        sync_setup()
 
 func controls():
     var held=Vector2i.ZERO
@@ -333,7 +380,7 @@ func _input(e):
     if developer_tools.open():
         if e is InputEventMouse:
             return
-        if screen!="run" or raid.phase not in ["battle","loot"]:
+        if screen!="run" or raid.phase not in ["battle","loot","report"]:
             return
     if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
         ui_lock=false
@@ -343,6 +390,7 @@ func _input(e):
         if e.keycode==KEY_ESCAPE:
             if bot_setup_open:
                 bot_setup_open=false
+                sync_setup()
             elif help:
                 help=false
             elif screen=="steam" or raid.phase=="lobby":
@@ -369,24 +417,23 @@ func _input(e):
             sound.enabled=not sound.enabled
             return
         if screen=="title" and not help:
-            if e.keycode in range(KEY_1,KEY_5):
-                selected=e.keycode-KEY_1
-            if e.keycode in [KEY_LEFT,KEY_RIGHT]:
-                selected=posmod(selected+(1 if e.keycode==KEY_RIGHT else -1),4)
-                sound.play("select")
-            if e.keycode in [KEY_UP,KEY_DOWN]:
-                difficulty=posmod(difficulty+(1 if e.keycode==KEY_DOWN else -1),3)
             if e.keycode in [KEY_ENTER,KEY_Z]:
                 solo()
             return
-        if screen=="run" and raid.phase not in ["battle","loot"] and not help and not confirm_leave:
+        if screen=="run" and raid.phase=="report" and not help and not confirm_leave:
+            if e.keycode in [KEY_ENTER,KEY_Z] and not Input.is_key_pressed(KEY_TAB):
+                activate("depart")
+                return
+        if screen=="run" and raid.phase not in ["battle","loot","report"] and not help and not confirm_leave:
             if raid.phase=="lobby":
                 if e.keycode in [KEY_LEFT,KEY_RIGHT]:
                     activate("class_prev" if e.keycode==KEY_LEFT else "class_next")
                 elif e.keycode in [KEY_ENTER,KEY_Z]:
-                    activate("start" if me==1 else "ready")
+                    activate("ready")
+                elif e.keycode in range(KEY_1,KEY_5):
+                    activate("role"+str(e.keycode-KEY_1))
             elif e.keycode==KEY_ENTER and me==1 and raid.phase in ["defeat","victory"]:
-                activate("retry" if raid.phase=="defeat" else "again")
+                activate("retry" if raid.phase=="defeat" else "regroup")
             return
     if e is InputEventMouseButton and e.button_index==MOUSE_BUTTON_LEFT:
 
@@ -397,7 +444,7 @@ func _input(e):
                 return
     if screen!="run" or help or confirm_leave:
         return
-    if raid.phase not in ["battle","loot"]:
+    if raid.phase not in ["battle","loot","report"]:
         return
     if e is InputEventKey:
         if e.physical_keycode in KEYS:
@@ -434,11 +481,11 @@ func _physics_process(dt):
         return
     sync_left-=dt
     var command=[Vector2i.ZERO,0,[]]
-    if raid.phase in ["battle","loot"] and not (confirm_leave or help or ui_lock):
+    if raid.phase in ["battle","loot","report"] and not (confirm_leave or help or ui_lock):
         command=controls()
     if me!=1:
         advance_flight(dt)
-        if raid.phase in ["battle","loot"] and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
+        if raid.phase in ["battle","loot","report"] and (command[0]!=last_dir or command[1] or not command[2].is_empty()):
             command_remote.rpc_id(1,raid.run.round,command[0],command[1],command[2])
             last_dir=command[0]
         pending=0
@@ -446,6 +493,8 @@ func _physics_process(dt):
         return
     if not net and (confirm_leave or help):
         return
+    if raid.phase=="lobby" and raid.prepared() and not bot_setup_open:
+        begin_run(chosen)
     if freeze>0:
         freeze-=dt
     else:
