@@ -96,20 +96,21 @@ static func telegraph(r):
             if r.beside(c,b.cell) and c not in b.hazard:
                 b.hazard.append(c)
         if r.pattern_index%2==1 and not b.beat:
-            b.hint="균열 · 표시된 칸 붕괴"
+            b.hint="균열 · 금이 간 칸 즉사"
             for c in b.hazard:
                 if c!=b.cell and c.distance_squared_to(b.target)<=5:
                     b.cracks.append(c)
             if b.cracks.is_empty():
-                b.cracks=b.hazard.slice(0,3)
-    if b.kind!=6 and not r.zones.keys().any(func(c):return r.can_enter(c) and c not in b.hazard):
+                b.cracks=b.hazard.filter(func(c):return c!=b.cell).slice(0,3)
+    if b.cracks.is_empty() and b.kind!=6 and not r.zones.keys().any(func(c):return r.can_enter(c) and c not in b.hazard):
         for c in r.zones:
             if r.can_enter(c):
                 b.hazard.erase(c)
                 b.cracks.erase(c)
                 break
     b.time*=[1.28,1.,.9][r.run.difficulty]
-    ensure_routes(r)
+    if b.cracks.is_empty():
+        ensure_routes(r)
     b.length=b.time
     r.event("alarm")
 
@@ -133,7 +134,7 @@ static func advance(r,dt):
         b.impact=b.hazard
         b.slam=.24
         for p in r.party.values():
-            if p.hp>0 and p.cell in b.hazard:
+            if p.hp>0 and p.cell in b.hazard and p.cell not in b.cracks:
                 p.hp=maxi(0,p.hp-(roundi((41 if b.kind==7 else 34)*[.69,1.,1.1][r.run.difficulty])))
                 p.flash=.24
                 b.missed=true

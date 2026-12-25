@@ -165,13 +165,16 @@ func receive_audio(events:Array):
 
 # Separate reliable team cues from the high-frequency, owner-only impacts.
 @rpc("authority","call_remote","reliable",0)
-func team_cue(kind:String,value:int):
-    if kind=="voice":
-        sound.callout(value)
+func team_cue(kind:String,_value:int):
+    if kind=="roll":
+        sound.play("roll")
     elif kind=="counter":
         impact("parry")
 
 func dispatch_audio():
+    if "roll" in raid.events:
+        raid.events.erase("roll")
+        raid.announcements.append(["roll",0])
     if not raid.events.is_empty():
         receive_audio(raid.events)
         if net:

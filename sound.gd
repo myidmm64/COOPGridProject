@@ -1,19 +1,15 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"parry":-2,"strike":-13,"heavy":-15,"dice":-6,"vblade":2,"vbow":-1,"vstar":1,"vsong":0,
+const GAIN={"parry":-2,"strike":-13,"heavy":-15,"dice":-6,
     "blade":-23,"orb":-26,"bell":-13,"counter":-7,"hurt":-14,"alarm":-14,
     "ult":-11,"volley":-11,"nova":-16,"chorus":-18,"clear":-13,"select":-17}
 const SPACING={"hit":86,"bell":290,"orb":220,"ult":500,
-    "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":240}
+    "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":0}
 # Alternate takes on a shared event clock. Do not use the raid RNG here.
 const TAKES={"orb":["blade","orb","blade"],"hit":["strike","heavy","strike"],"roll":["dice"]}
 const PRIORITY=["parry","counter","alarm","hurt","clear"]
 var counts={"orb":0,"hit":0,"roll":0}
-const LINES={0:"vblade",1:"vbow",2:"vstar",3:"vsong"}
-var line_queue=[]
-var speaking=false
-var voice:AudioStreamPlayer
 var duck=0.
 var parry_until=0
 var quiet_until=0
@@ -28,8 +24,6 @@ var enabled=true:
     set(value):
         enabled=value
         if not enabled:
-            line_queue.clear()
-            speaking=false
             duck=0.
             quiet_until=0
             parry_until=0
@@ -37,7 +31,7 @@ var enabled=true:
             for child in get_children():
                 if child is AudioStreamPlayer:
                     child.stop()
-                    if child not in decks and child!=voice:
+                    if child not in decks:
                         child.queue_free()
         elif track>=0 and not decks.is_empty():
             mix=1.
@@ -57,28 +51,7 @@ func select_score(index):
     if enabled:
         player.play()
 
-func callout(role):
-    if enabled and role in LINES:
-        line_queue.append(LINES[role])
-        _next_line()
-
-func _next_line():
-    if speaking or not enabled or line_queue.is_empty() or Time.get_ticks_msec()<parry_until:
-        return
-    var key=line_queue.pop_front()
-    voice.stream=sounds[key]
-    voice.volume_db=GAIN[key]
-    speaking=true
-    voice.play()
-
-func _voice_finished():
-    speaking=false
-    _next_line()
-
 func _ready():
-    voice=AudioStreamPlayer.new()
-    add_child(voice)
-    voice.finished.connect(_voice_finished)
     var bank=preload("res://audio/combat.res")
     for key in GAIN:
         sounds[key]=bank.get_meta(key)
@@ -96,8 +69,7 @@ func _ready():
 func _process(dt):
     if not enabled or track<0:
         return
-    _next_line()
-    var target=7. if speaking or Time.get_ticks_msec()<parry_until else 0.
+    var target=7. if Time.get_ticks_msec()<parry_until else 0.
     duck=move_toward(duck,target,dt*(95. if duck<target else 21.))
     if mix>=1.:
         decks[active].volume_db=-10.-duck
@@ -114,7 +86,7 @@ func play(key):
     var now=Time.get_ticks_msec()
     if now-last_play.get(key,-1000)<SPACING.get(key,70):
         return
-    if get_child_count()>13 and key not in PRIORITY:
+    if key!="roll" and get_child_count()>13 and key not in PRIORITY:
         return
     if key=="parry":
         parry_until=now+390
@@ -133,14 +105,11 @@ func play(key):
     var player=AudioStreamPlayer.new()
     add_child(player)
     if key in TAKES:
-        player.add_to_group("routine")
+        if key!="roll":
+            player.add_to_group("routine")
         player.pitch_scale=[1.,.96,1.025,.935,1.01][counts[key]%5]
     player.stream=sounds[take]
     player.volume_db=GAIN[take]
-    if speaking and key not in PRIORITY:
-        player.volume_db-=5.
-    if key=="roll" and now<parry_until:
-        player.volume_db-=5.
     player.finished.connect(player.queue_free)
     player.play()
 

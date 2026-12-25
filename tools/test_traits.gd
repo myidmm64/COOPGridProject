@@ -54,7 +54,7 @@ func _initialize():
         verify(p.energy==38 and p.cd[1]==5. and r.boss.song==0,"common counter")
         p.energy=100.
         r.skill(p)
-        verify(p.energy==0 and Raid.CAST_SOUND[role] in r.personal[1] and Raid.CAST_SOUND[role] not in r.events and ["voice",role] in r.announcements,"skill")
+        verify(p.energy==0 and Raid.CAST_SOUND[role] in r.personal[1] and Raid.CAST_SOUND[role] not in r.events and not r.announcements.any(func(x):return x[0]=="voice"),"skill")
         verify(r.bullets.size()==[1,18,1,1][role] and r.bullets[0][2]==[240,24,330,125][role],"skill payload")
         verify((r.boss.song>0)==(role==3),"song only on support skill")
     var raid=Raid.new()
@@ -79,7 +79,25 @@ func _initialize():
     raid.clear_audio()
     raid.party[-3].energy=100.
     raid.skill(raid.party[-3])
-    verify(raid.announcements==[["voice",2]] and raid.personal.is_empty(),"party hears bot callout only")
+    verify(raid.announcements.is_empty() and raid.personal.is_empty(),"silent bot skill")
+    var target=raid.party[1]
+    var helper=raid.party[22]
+    var broken=raid.zones.keys().filter(func(c):return c.y==0 or c==target.cell)
+    raid.boss.cracks=broken
+    raid.boss.hazard=broken
+    raid.boss.kind=0
+    raid.boss.mode="wind"
+    raid.boss.time=0.
+    raid.boss.count=1
+    raid.Mechanics.advance(raid,DT)
+    verify(target.hp==0 and not raid.zones.has(target.cell),"fatal crack")
+    verify(broken.size()>7 and broken.all(func(c):return not raid.zones.has(c) and not raid.run.rolling.has(c)),"uncapped fracture")
+    helper.cell=target.cell+Vector2i.RIGHT
+    target.down=raid.RESCUE_TIME
+    raid.step(DT,{})
+    verify(target.hp>0 and target.cell==helper.cell,"rescue on solid ground")
+    raid.restore()
+    verify(broken.all(func(c):return raid.zones.has(c)),"restore all")
     var art=load("res://atlas.gd").new()
     art.build()
     for sample in [[4,69,47],[5,66,59],[6,71,35],[6,69,58]]:

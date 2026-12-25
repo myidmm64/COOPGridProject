@@ -184,7 +184,7 @@ func chase(cell,goal):
     var best=cell
     for d in Grid.DIR:
         var c=cell+d
-        if can_enter(c) and not party.values().any(func(p):return p.cell==c) and c.distance_squared_to(goal)<best.distance_squared_to(goal) and not party.values().any(func(p):return not Grid.DIR.any(func(step_dir):return p.cell+step_dir!=c and can_enter(p.cell+step_dir))):
+        if can_enter(c) and not party.values().any(func(p):return p.cell==c) and c.distance_squared_to(goal)<best.distance_squared_to(goal):
             best=c
     return best
 
@@ -193,21 +193,17 @@ func can_enter(c):
 
 func fracture():
     for c in boss.cracks:
-        if c==boss.cell or run.holes.size()>=7:
+        if not zones.erase(c):
             continue
-        if party.values().any(func(p):return p.cell==c):
-            continue
-        var old=zones[c]
-        zones.erase(c)
-        var queue=[zones.keys()[0]]
-        for pt in queue:
-            for d in Grid.DIR:
-                if zones.has(pt+d) and pt+d not in queue:
-                    queue.append(pt+d)
-        if queue.size()!=zones.size() or party.values().any(func(p):return not Grid.DIR.any(func(d):return can_enter(p.cell+d))):
-            zones[c]=old
-        else:
-            run.holes.append(c)
+        run.rolling.erase(c)
+        run.holes.append(c)
+        for p in party.values():
+            if p.cell==c and p.hp>0:
+                p.hp=0
+                p.down=0.
+                p.moving=false
+                p.pos=point(c)
+                private_sound(p.peer,"hurt")
     boss.cracks=[]
 
 func restore():
@@ -231,7 +227,6 @@ func shoot(p,count,power,skill=false):
     if skill:
         p.cutin=1.35
         private_sound(p.peer,CAST_SOUND[p.role])
-        announcements.append(["voice",p.role])
     else:
         private_sound(p.peer,"orb")
 
@@ -472,6 +467,10 @@ func step(dt,commands):
         if p.down>=RESCUE_TIME:
             fx(p.pos,"rescue",Color.WHITE,"",.52,Vector2.ZERO,p.peer)
             helper.saves+=1
+            if not zones.has(p.cell):
+                p.cell=helper.cell
+                p.pos=point(p.cell)
+                p.from=p.pos
             p.hp=ceili(p.max*.3)
             p.down=0.
             event("bell")
