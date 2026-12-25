@@ -1,16 +1,16 @@
 extends Node
 
 const TRACKS=["forge","moon","home"]
-const GAIN={"parry":-2,"strike":-13,"heavy":-15,"dice":-6,"vstar":-4,"vsong":-5,
-    "blade":-23,"orb":-26,"bell":-13,"counter":-7,"hurt":-9,"alarm":-19,
-    "ult":-7,"volley":-11,"nova":-16,"chorus":-18,"clear":-9,"select":-17}
+const GAIN={"parry":-2,"strike":-13,"heavy":-15,"dice":-6,"vblade":2,"vbow":-1,"vstar":1,"vsong":0,
+    "blade":-23,"orb":-26,"bell":-13,"counter":-7,"hurt":-14,"alarm":-14,
+    "ult":-11,"volley":-11,"nova":-16,"chorus":-18,"clear":-13,"select":-17}
 const SPACING={"hit":86,"bell":290,"orb":220,"ult":500,
     "volley":450,"nova":650,"chorus":850,"alarm":680,"roll":240}
 # Alternate takes on a shared event clock. Do not use the raid RNG here.
 const TAKES={"orb":["blade","orb","blade"],"hit":["strike","heavy","strike"],"roll":["dice"]}
 const PRIORITY=["parry","counter","alarm","hurt","clear"]
 var counts={"orb":0,"hit":0,"roll":0}
-const LINES={2:"vstar",3:"vsong"}
+const LINES={0:"vblade",1:"vbow",2:"vstar",3:"vsong"}
 var line_queue=[]
 var speaking=false
 var voice:AudioStreamPlayer
@@ -81,7 +81,7 @@ func _ready():
     voice.finished.connect(_voice_finished)
     var bank=preload("res://audio/combat.res")
     for key in GAIN:
-        sounds[key]=bank.get_meta(key) if bank.has_meta(key) else load("res://audio/%s.wav"%key)
+        sounds[key]=bank.get_meta(key)
     for name_key in TRACKS:
         var theme=load("res://audio/%s.wav"%name_key)
         theme.loop_mode=AudioStreamWAV.LOOP_FORWARD

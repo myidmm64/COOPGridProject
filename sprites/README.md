@@ -45,15 +45,21 @@ spells.png의 각 행에는 직업별 무기, 마력탄, 상태 아이콘, 전�
 
 원화는 image_gen으로 제작했고 프롬프트를 prompts.json에 기록했습니다. 각 프레임을 분리한 후 몸통 위치와 여백을 맞췄습니다. Godot 실행 시 --headless --script res://tools/export_sprites.gd -- "새 폴더 절대경로" 인수로 직업별 8장 시트를 추출할 수 있습니다. --headless --script res://tools/test_grid.gd 로 전투 규칙을 검사합니다.
 
-Sound로 제작한 메뉴(home), 브론(forge), 루네(moon) 음악은 48 kHz 스테레오로 반복 재생합니다. 곡이 바뀔 때 0.8초간 교차합니다. 주사위가 실제로 굴러갈 때 달그락거리는 소리가 한 번 납니다. 공격과 피격 효과음은 해당 플레이어에게만 전달합니다. 카운터 성공 시 전원이 금속 충돌음과 충격파를 함께 경험합니다. 마법사와 서포터의 일본어 대사는 파티 전체에서 재생하며, 동시에 발동하면 순서대로 재생합니다. 전사와 궁수의 대사 음성은 포함되지 않았습니다. sound.gd에서 음량과 재생 간격을 정합니다.
+Sound로 제작한 메뉴(home), 브론(forge), 루네(moon) 음악은 48 kHz 스테레오로 반복 재생합니다. 곡이 바뀔 때 0.8초간 교차합니다. 주사위가 실제로 굴러갈 때 달그락거리는 소리가 한 번 납니다. 공격과 피격 효과음은 해당 플레이어에게만 전달합니다. 카운터 성공 시 전원이 금속 충돌음과 충격파를 함께 경험합니다. 네 직업의 일본어 대사는 모든 파티원이 듣습니다. 동시에 발동하면 순서대로 재생합니다. sound.gd에서 음량과 재생 간격을 정합니다.
 
 --headless --script res://tools/test_traits.gd 로 이동 방향, 동기화 상태, 직업별 효과를 검사합니다. 네트워크로 함께 플레이할 때에는 모두 같은 버전의 프로젝트를 사용하세요.
 
-## 전투 효과음 출처
+## 전투 효과음과 성우 녹음 출처
 
-audio/combat.res는 이 게임의 효과음 16종을 담습니다. 주사위는 기존 Sound 녹음을 편집했습니다. 나머지 15종은 効果音ラボ의 [전투 소재](https://soundeffect-lab.info/sound/battle/)와 [버튼·시스템 소재](https://soundeffect-lab.info/sound/button/)를 사용했습니다. [이용약관](https://soundeffect-lab.info/agreement/)에 따라 원음과 편집본을 독립된 소재로 재배포할 수 없습니다. 공개 배포 시에는 게임에 포함된 형태로 사용하세요.
+[効果音ラボ 게임 전투 보이스](https://soundeffect-lab.info/sound/voice/game.html)에서 받은 성우 녹음 네 개를 사용합니다. 대사의 속도와 음높이는 원래대로 유지합니다.
 
-- 발사와 적중, 피격에 arrow-release1, punch-real-swing2, blow2, blow4, punch-heavy1, shield1을 사용했습니다.
-- 카운터에 sword-clash1, sword-clash3, blow2, blow4, shield1을 사용했습니다.
-- 특수기와 구조, 클리어에 sword-slash2, sword-slash6, arrow-release1, blow4, magic-ice1, magic-ice3, magic-cure1, magic-statusup2를 사용했습니다.
-- 경보와 메뉴에 warning1, decision3을 사용했습니다.
+- 전사 · 音枝優日 · 紫電一閃！ · swordwoman-special2
+- 궁수 · 藤堂れんげ · 当たって！ · healer-attack3
+- 마법사 · IC（イーツェー） · 冷気よ！ · witch-special2
+- 서포터 · 瀬戸ちとせ · 支援するぞ！ · princess-special1
+
+[전투](https://soundeffect-lab.info/sound/battle/)와 [버튼](https://soundeffect-lab.info/sound/button/) 소재를 편집했습니다. 주사위에는 기존 Sound 녹음을 새로 섞었습니다. [이용약관](https://soundeffect-lab.info/agreement/)에 따라 효과음과 음성 원본 또는 편집본을 별도 소재로 재배포하지 마세요.
+
+- 공격과 카운터 · arrow-pierce1, blow3, blow5, sword-clash2, katana-slash2, punch-high1, magic-ball-dodge1
+- 스킬 및 구조 · sword-slash4, magic-ice2, magic-attack-holy1, magic-statusup1, magic-reflection1
+- 클리어 및 알림 · magic-cure3, decision16, decision23, warning2
