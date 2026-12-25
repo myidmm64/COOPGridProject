@@ -21,6 +21,8 @@ var active=0
 var mix=1.
 var volumes={}
 var alarm_choice=1
+var hurt_choice=0
+var original_hurt:AudioStream
 var preview_player:AudioStreamPlayer
 var preview_key=""
 var preview_time=0.
@@ -61,6 +63,7 @@ func _ready():
     var bank=preload("res://audio/combat.res")
     for key in GAIN:
         sounds[key]=bank.get_meta(key)
+    original_hurt=sounds["hurt"]
     for name_key in TRACKS:
         var theme=load("res://audio/%s.wav"%name_key)
         theme.loop_mode=AudioStreamWAV.LOOP_FORWARD
@@ -96,15 +99,21 @@ func set_volume_override(key,percent):
 
 func set_alarm_choice(index):
     alarm_choice=clampi(index,0,8)
-    if alarm_choice==0:
-        sounds["alarm"]=null
-    else:
-        sounds["alarm"]=load("res://audio/alarms/%d.wav"%alarm_choice)
+    var clip=load("res://audio/alarms/%d.wav"%alarm_choice) if alarm_choice>0 else null
+    change_sample("alarm",clip)
+
+func set_hurt_choice(index):
+    hurt_choice=clampi(index,0,3)
+    var clip=load("res://audio/hurt/%d.wav"%hurt_choice) if hurt_choice>0 else original_hurt
+    change_sample("hurt",clip)
+
+func change_sample(key,clip):
+    sounds[key]=clip
     for stream in get_children():
-        if stream.get_meta("take","")=="alarm":
+        if stream.get_meta("take","")==key:
             stream.stop()
             stream.queue_free()
-    if preview_key=="alarm":
+    if preview_key==key:
         stop_preview()
 
 func refresh_effect(stream):

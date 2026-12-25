@@ -10,6 +10,7 @@ const MOVEMENT=[
 ]
 const ALARMS=["없음","1번 · 목탁","2번 · 금속성","3번 · 저음형","4번 · 유리 균열",
     "5번 · 전자 펄스","6번 · 짧은 북소리","7번 · 마법 룬 충전","8번 · 돌판 마찰"]
+const HURT_SOUNDS=["기본 · 기존 피격음","1번 · 둔탁한 충격","2번 · 갑옷 충돌","3번 · 결정 파열"]
 const CHANNELS=[
     ["master","전체 음량"],["bgm","BGM 전체"],["sfx","효과음 전체"],
     ["forge","BGM · 용광로"],["moon","BGM · 달빛"],["home","BGM · 메뉴"],
@@ -76,6 +77,7 @@ func apply_audio():
         var key=pair[0]
         game.sound.set_volume_override(key,clampi(int(config.get_value("volume",key,Defaults.VOLUME.get(key,100))),0,150))
     game.sound.set_alarm_choice(clampi(int(config.get_value("audio","alarm",Defaults.ALARM)),0,ALARMS.size()-1))
+    game.sound.set_hurt_choice(clampi(int(config.get_value("audio","hurt",Defaults.HURT)),0,HURT_SOUNDS.size()-1))
 
 func text_label(text_value,size=16):
     var node=Label.new()
@@ -148,23 +150,30 @@ func build_panel():
     curve.select(clampi(int(config.get_value("movement","curve",Defaults.MOVEMENT["curve"])),0,2))
     curve.item_selected.connect(set_motion.bind("curve"))
     var audio=make_list(tabs,"사운드")
-    var row=HBoxContainer.new()
-    audio.add_child(row)
-    var alarms=OptionButton.new()
-    alarms.focus_mode=Control.FOCUS_NONE
-    alarms.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-    row.add_child(alarms)
-    for item in ALARMS:
-        alarms.add_item(item)
-    alarms.select(game.sound.alarm_choice)
-    alarms.item_selected.connect(set_alarm)
-    row.add_child(make_button("경고음 듣기",game.sound.preview.bind("alarm")))
+    add_sound_choice(audio,"패턴 경고음",ALARMS,game.sound.alarm_choice,set_alarm,"alarm")
+    add_sound_choice(audio,"캐릭터 피격음",HURT_SOUNDS,game.sound.hurt_choice,set_hurt,"hurt")
     for pair in CHANNELS:
         var key=pair[0]
         var listen=Callable() if key in ["master","bgm","sfx"] else game.sound.preview.bind(key)
         add_slider(audio,pair[1],0.,150.,1.,config.get_value("volume",key,Defaults.VOLUME.get(key,100)),"%",set_volume.bind(key),listen)
     status=text_label("개인 조정값은 자동 저장됩니다",14)
     layout.add_child(status)
+
+func add_sound_choice(parent,label,items,index,on_select,key):
+    var row=HBoxContainer.new()
+    parent.add_child(row)
+    var title=text_label(label,15)
+    title.custom_minimum_size.x=110
+    row.add_child(title)
+    var selector=OptionButton.new()
+    selector.focus_mode=Control.FOCUS_NONE
+    selector.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+    row.add_child(selector)
+    for item in items:
+        selector.add_item(item)
+    selector.select(index)
+    selector.item_selected.connect(on_select)
+    row.add_child(make_button("듣기",game.sound.preview.bind(key)))
 
 func add_slider(parent,title_text,minimum,maximum,step,current,unit,callback,listen=Callable()):
     var line=HBoxContainer.new()
@@ -206,5 +215,11 @@ func set_alarm(index):
     config.set_value("audio","alarm",index)
     game.sound.set_alarm_choice(index)
     game.sound.preview("alarm")
+    changed()
+
+func set_hurt(index):
+    config.set_value("audio","hurt",index)
+    game.sound.set_hurt_choice(index)
+    game.sound.preview("hurt")
     changed()
 

@@ -60,6 +60,7 @@ const PORTRAITS=preload("res://sprites/portraits.png")
 var font=FontFile.new()
 
 func _init():
+	texture_filter=CanvasItem.TEXTURE_FILTER_NEAREST
 	font.load_dynamic_font("res://Galmuri11.ttf")
 	font.antialiasing=TextServer.FONT_ANTIALIASING_NONE
 	font.hinting=TextServer.HINTING_NONE
@@ -136,9 +137,20 @@ func boss_display_point(at: Vector2, stage: int, zoom: float) -> Vector2:
 	return screen_to_arena(inside)
 
 func sprite(tex,pos,scale_factor=1.0,flip=false,tint=Color.WHITE,rotation_angle=0.0):
-	scale_factor*=factor
-	draw_set_transform(render_point(pos).round(),rotation_angle,Vector2(-scale_factor if flip else scale_factor,scale_factor))
-	draw_texture(tex,-tex.get_size()*.5,tint)
+	var pixel_scale=scale_factor*factor
+	var center_px=render_point(pos)
+	var scale=Vector2(-pixel_scale if flip else pixel_scale,pixel_scale)
+	if is_zero_approx(rotation_angle):
+		# Snap the corners of the texture, including odd-sized frames.
+		var size=tex.get_size()*pixel_scale
+		var origin=(center_px-size*.5).round()
+		if flip:
+			origin.x+=size.x
+		draw_set_transform(origin,0.,scale)
+		draw_texture(tex,Vector2.ZERO,tint)
+	else:
+		draw_set_transform(center_px.round(),rotation_angle,scale)
+		draw_texture(tex,-tex.get_size()*.5,tint)
 	layer(factor)
 
 const Flight=preload("res://flight.gd")
@@ -166,8 +178,14 @@ func portrait(role,pos):
 	draw_texture_rect_region(PORTRAITS,Rect2((pos*UI_SCALE).round()-Vector2(28,28),Vector2(56,56)),Rect2(top,Vector2(56,56)))
 	layer(UI_SCALE)
 
+func backdrop(tex,position=Vector2.ZERO):
+	# Backgrounds are authored at 640×360 and drawn at an exact 2×.
+	layer(1.)
+	draw_texture_rect(tex,Rect2((position*UI_SCALE).round(),tex.get_size()*UI_SCALE),false)
+	layer(UI_SCALE)
+
 func scenery(n):
-	draw_texture(art.grounds[n],Vector2.ZERO,Color.WHITE)
+	backdrop(art.grounds[n])
 	box(0,0,640,360,Color("100d2b62"))
 	# Drift behind the warning layer. Leave landing sites and safe pads clear.
 	for i in 31:
@@ -179,7 +197,7 @@ func scenery(n):
 		sprite(art.spells[12+n%4],Vector2(x,y),.09+.033*(i%3),false,Color(Color.WHITE,fade),drift*.45)
 
 func night_sky():
-	draw_texture(art.skies[1],Vector2.ZERO)
+	backdrop(art.skies[1])
 	box(0,0,640,360,Color("0e183945"))
 	for i in 58:
 		var x=posmod(137*i+int(anim*(2+i%5)),640)
@@ -236,7 +254,7 @@ func title_screen():
 	button(323,307,295,38,"Steam 친구와 함께","steam_menu")
 
 func steam_screen():
-	draw_texture(art.skies[0],Vector2.ZERO)
+	backdrop(art.skies[0])
 	box(0,0,640,360,Color("090815bd"))
 	panel(120,59,400,245)
 	center(320,76,"Steam 멀티플레이",GOLD,22)
@@ -328,7 +346,7 @@ func guide():
 	center(320,31,"별숲 원정대   /   전투 안내",GOLD,19)
 	var tips=[
 		["방향키","한 번 누르면 한 칸 · 누르고 있으면 연속 이동"],
-		["눈금","같은 눈금을 각자 사용 · 내가 사용한 칸은 흐리게 표시"],
+		["눈금","같은 눈금을 각자 사용 · 사용한 칸은 내 화면에서 빈칸"],
 		["Z","마력탄 적중으로 게이지를 100% 채우고 직업 스킬 사용"],
 		["빨간 칸","테두리의 시간이 다 되기 전에 안전한 칸으로 이동"],
 		["X","파란 칸에서 카운터 성공 시 본인 게이지 +8%"],
@@ -448,31 +466,24 @@ func board():
 				box(x+corner.x-1,y+corner.y-1,3,3,tint)
 		if cell in b.roots:
 			draw_polyline(PackedVector2Array([at+Vector2(-16,16),at+Vector2(-6,8),at+Vector2(-2,14),at+Vector2(9,6),at+Vector2(16,14)]),Color("94dc9f"),2.)
-		var count=raid.zones[cell]
-		var available=raid.die_available(mine,cell)
-		var spent=count>0 and available==0
-		var rolling=raid.run.rolling.get(cell,0.) if not spent else 0.
+		var count=raid.die_available(mine,cell)
+		var rolling=raid.run.rolling.get(cell,0.) if count>0 else 0.
 		if cell in b.cracks:
 			draw_polyline(PackedVector2Array([at+Vector2(-21,-22),at+Vector2(-3,-6),at+Vector2(-9,2),at+Vector2(19,22)]),INK,3.)
 		var dots=(MILK if risk else (GOLD if count>=5 else Color("c3b5b8")))
 		if safe:
 			dots=GREEN.lightened(.28)
-		if spent:
-			dots=Color(dots,.28)
-			box(x+5,y+35,9,2,Color("9baac9a8"))
 		if rolling>0 and count and raid.phase!="intro":
 			rolling_die(at,cell,count,rolling,dots)
-		elif not count and not risk:
-			spark(at,face.lightened(.12),2)
 		for offset in (DOTS[count-1] if count and (rolling<=0 or raid.phase=="intro") else []):
 			var pt=at+offset*9
 			box(pt.x-2,pt.y-1,5,5,Color("151224a0"))
 			box(pt.x-2,pt.y-1,5,3,dots)
 			box(pt.x-1,pt.y-2,3,5,dots)
 		for actor in raid.party.values():
-			if actor.cell==cell and available>0:
+			if actor.cell==cell and count>0:
 				box(x+39,y+3,10,13,INK)
-				center(x+44,y+1,available,dots,10)
+				center(x+44,y+1,count,dots,10)
 				break
 		if cell==mine.cell and mine.hp>0:
 			draw_rect(Rect2(x+1,y+1,48,46),GOLD,false,2)
@@ -682,8 +693,6 @@ func counter_banner():
 
 func cutins():
 	var index=0
-	var cell=PORTRAITS.get_size()/2
-	var octagon=[Vector2(.2,0),Vector2(.8,0),Vector2(1,.2),Vector2(1,.8),Vector2(.8,1),Vector2(.2,1),Vector2(0,.8),Vector2(0,.2)]
 	for id in raid.party:
 		var actor=raid.party[id]
 		if actor.cutin<=.45:
@@ -691,15 +700,9 @@ func cutins():
 		var elapsed=1.35-actor.cutin
 		var visibility=clampf(minf(elapsed*9.0,(actor.cutin-.45)*6.0),0,1)
 		var position=Vector2(492+index*35-9*(1-visibility),2)
-		var region=Vector2(actor.role%2,int(actor.role/2))*cell
-		var face=region+cell*Vector2(.5,.5)
-		var crop=cell.y*.89
-		var points=PackedVector2Array()
-		var uv=PackedVector2Array()
-		for corner in octagon:
-			points.append(position+corner*28)
-			uv.append((face+(corner-Vector2(.5,.5))*crop)/PORTRAITS.get_size())
-		draw_polygon(points,PackedColorArray([Color.WHITE]),uv,PORTRAITS)
+		var center_px=(position+Vector2(14,14)).round()
+		draw_rect(Rect2(center_px-Vector2(15,15),Vector2(30,30)),CLASS[actor.role],false,1.)
+		portrait(actor.role,center_px)
 		index+=1
 
 func hud():
@@ -778,7 +781,7 @@ func entrance():
 
 func end_screen(win):
 	if win:
-		draw_texture(art.skies[0],Vector2.ZERO)
+		backdrop(art.skies[0])
 	box(0,0,640,360,Color("100f20b8"))
 	var rows=raid.party.values()
 	rows.sort_custom(func(a,b):return a.damage>b.damage)
@@ -841,8 +844,8 @@ func travel_scene():
 	var t=clampf(1.-raid.timer/Raid.TRAVEL_TIME,0.,1.)
 	var stride=smoothstep(0.,1.,t)
 	var scroll=round(640.*stride)
-	draw_texture(art.grounds[raid.stage],Vector2(-scroll,0))
-	draw_texture(art.grounds[destination],Vector2(640-scroll,0))
+	backdrop(art.grounds[raid.stage],Vector2(-scroll,0))
+	backdrop(art.grounds[destination],Vector2(640-scroll,0))
 	box(0,0,640,360,Color("0e152b94"))
 	var amber=BOSS_COLORS[destination].lightened(.38)
 	var gate=Vector2(round(682.-scroll),195)
