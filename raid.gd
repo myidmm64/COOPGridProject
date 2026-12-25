@@ -21,6 +21,11 @@ const STEP=.20
 const GLIDE=STEP
 const TRAVEL_TIME=1.55
 const INPUT_BUFFER=2
+const MAX_INPUT_BUFFER=6
+var step_interval=STEP
+var glide_duration=GLIDE
+var buffer_slots=INPUT_BUFFER
+var motion_curve=0
 const INTRO=1.9
 const CLEAR_TIME=2.9
 const RESCUE_TIME=2.4
@@ -445,7 +450,9 @@ func player_step(p,dt,cmd):
         var presses=cmd[2] if cmd[2] is Array else [cmd[2]]
         for dir in presses:
             if dir in Grid.DIR:
-                if p.queued.size()>=INPUT_BUFFER:
+                if buffer_slots==0 and p.delay>0.0001:
+                    continue
+                if p.queued.size()>=maxi(1,buffer_slots):
                     p.queued.pop_back()
                 p.queued.append(dir)
     if p.delay<=.0001:
@@ -458,7 +465,7 @@ func player_step(p,dt,cmd):
         if dir in Grid.DIR and can_enter(p.cell+dir):
             p.previous=p.cell
             p.cell+=dir
-            p.delay=STEP if not bot else [.30,.22,.18][p.bot_level]
+            p.delay=step_interval if not bot else [.30,.22,.18][p.bot_level]
             p.moving=true
             p.walk=0.
             p.from=p.pos
@@ -470,8 +477,14 @@ func player_step(p,dt,cmd):
         skill(p)
     if p.moving:
         p.walk+=dt
-        p.pos=p.from.lerp(point(p.cell),clampf(p.walk/GLIDE,0.,1.))
-        p.moving=p.walk<GLIDE
+        var duration=GLIDE if bot else glide_duration
+        var t=clampf(p.walk/duration,0.,1.)
+        if not bot:
+            match motion_curve:
+                1: t=smoothstep(0.,1.,t)
+                2: t=1.-pow(1.-t,2.)
+        p.pos=p.from.lerp(point(p.cell),t)
+        p.moving=p.walk<duration
     # Follow the visible boss, including when only the boss moves.
     # Keep the last side on vertical alignment, ignoring subpixel lerp noise.
     var dx=boss.pos.x-p.pos.x

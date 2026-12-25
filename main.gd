@@ -1,5 +1,8 @@
 extends "res://view.gd"
 
+const DeveloperTools=preload("res://developer_tools.gd")
+var developer_tools=DeveloperTools.new()
+
 const SEND_INTERVAL=1.0/30.0
 var net:MultiplayerPeer
 var input_by_id={}
@@ -25,6 +28,8 @@ func _ready():
     if invite_index>=0 and invite_index+1<arguments.size() and arguments[invite_index+1].is_valid_int():
         steam_invite_received(arguments[invite_index+1].to_int(),0)
     add_child(sound)
+    developer_tools.setup(self)
+    add_child(developer_tools)
     multiplayer.peer_disconnected.connect(left)
     multiplayer.connected_to_server.connect(connected)
     multiplayer.server_disconnected.connect(disconnected)
@@ -38,6 +43,7 @@ func to_title():
         net=null
     steam_room.leave()
     raid=Raid.new()
+    developer_tools.apply_movement()
     input_by_id.clear()
     me=1
     screen="title"
@@ -59,6 +65,8 @@ func disconnected():
     message="방에 연결할 수 없거나 연결이 종료됐어요."
 
 func _exit_tree():
+    if developer_tools.config.get_sections().size()>0:
+        developer_tools.save_overrides()
     if net:
         multiplayer.multiplayer_peer=OfflineMultiplayerPeer.new()
         net.close()
@@ -199,9 +207,9 @@ func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
         return
     var previous=input_by_id.get(id,[Vector2i.ZERO,0,[]])
     var buffered:Array=previous[2]
-    for dir in presses.slice(0,Raid.INPUT_BUFFER):
+    for dir in presses.slice(0,Raid.MAX_INPUT_BUFFER):
         if dir is Vector2i and dir in Raid.Grid.DIR:
-            if buffered.size()>=Raid.INPUT_BUFFER:
+            if buffered.size()>=Raid.MAX_INPUT_BUFFER:
                 buffered.pop_back()
             buffered.append(dir)
     input_by_id[id]=[move,previous[1]|(bits&10),buffered]
@@ -321,6 +329,16 @@ func controls():
     return [held,pending,tapped]
 
 func _input(e):
+    if e is InputEventKey and e.pressed and not e.echo:
+        if e.keycode==KEY_F10 or (e.keycode==KEY_ESCAPE and developer_tools.open()):
+            developer_tools.toggle()
+            get_viewport().set_input_as_handled()
+            return
+    if developer_tools.open():
+        if e is InputEventMouse:
+            return
+        if screen!="run" or raid.phase!="battle":
+            return
     if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
         ui_lock=false
     if not e.is_pressed() or e.is_echo():
@@ -388,7 +406,7 @@ func _input(e):
     if e is InputEventKey:
         if e.physical_keycode in KEYS:
             priority=KEYS[e.physical_keycode]
-            if tapped.size()>=Raid.INPUT_BUFFER:
+            if tapped.size()>=Raid.MAX_INPUT_BUFFER:
                 tapped.pop_back()
             tapped.append(priority)
         elif e.physical_keycode==KEY_Z:

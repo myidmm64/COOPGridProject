@@ -60,3 +60,11 @@ Sound로 제작한 메뉴(home), 브론(forge), 루네(moon) 음악은 48 kHz �
 - 공격과 카운터 · arrow-pierce1, blow3, blow5, sword-clash2, katana-slash2, punch-high1, magic-ball-dodge1
 - 스킬 및 구조 · sword-slash4, magic-ice2, magic-attack-holy1, magic-statusup1, magic-reflection1
 - 클리어 및 알림 · magic-cure3, decision16, decision23
+
+## F10 개발자 도구
+
+이동 탭에서 플레이어 이동 간격, 보간 시간, 선입력 수, 이동 곡선을 조정합니다. 파티의 이동 규칙은 방장의 설정을 사용합니다.
+
+사운드 탭에서 전체 음량, BGM, 효과음과 개별 사운드의 볼륨을 조정하고 듣기 버튼으로 확인할 수 있습니다. 볼륨 100%는 게임의 기본 믹스에 해당합니다. 위험 구역 경고음은 없음 또는 1~8번을 고릅니다. 음량과 경고음 선택은 기기별로 적용됩니다.
+
+개인 조정값은 user://developer-overrides.cfg에 자동 저장합니다. 설정 파일이 없으면 프로젝트 기본값으로 시작합니다.
