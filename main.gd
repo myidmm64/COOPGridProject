@@ -51,6 +51,7 @@ func to_title():
     input_by_id.clear()
     me=1
     screen="title"
+    lobby_menu=false
     title_index=0
     last_dir=Vector2i.ZERO
     help=false
@@ -204,6 +205,7 @@ func receive_frame(data:PackedByteArray):
     if raid.phase=="lobby" and (connecting or old!="lobby"):
         selected=raid.party[me].role
     if old!=raid.phase:
+        lobby_menu=false
         confirm_leave=false
         help=false
         buttons.clear()
@@ -284,6 +286,7 @@ func begin_run(index):
     if me!=1 or raid.phase!="lobby" or not raid.prepared():
         return
     pilots.clear()
+    lobby_menu=false
     if net:
         net.refuse_new_connections=true
         steam_room.lock_room()
@@ -415,9 +418,68 @@ func controls():
                 break
     return [held,pending,tapped]
 
+func navigate_menu(e):
+    var key=e.keycode
+    if raid.phase=="lobby" and screen=="run" and not lobby_menu and not help and not bot_setup_open and key==KEY_TAB:
+        lobby_menu=true
+        tapped.clear()
+        menu_page="settings"
+        menu_action=buttons.back()[1] if e.shift_pressed and not buttons.is_empty() else ""
+        return true
+    var page=keyboard_page()
+    if page=="":
+        return false
+    if page=="steam":
+        if key==KEY_BACKSPACE:
+            steam_address=steam_address.left(-1)
+            menu_action="steam_join"
+            return true
+        if e.ctrl_pressed and key==KEY_V:
+            steam_address=DisplayServer.clipboard_get().strip_edges().left(19)
+            menu_action="steam_join"
+            return true
+        if e.unicode in range(48,58):
+            steam_address=(steam_address+String.chr(e.unicode)).left(19)
+            menu_action="steam_join"
+            return true
+    if page!=menu_page or buttons.is_empty():
+        return true
+    var actions=buttons.map(func(item):return item[1])
+    var index=actions.find(menu_action)
+    if index<0:
+        return true
+    if key in [KEY_ENTER,KEY_KP_ENTER,KEY_Z,KEY_SPACE]:
+        var action=menu_action
+        if page=="settings" and (action=="ready" or action.begins_with("role")):
+            lobby_menu=false
+        activate(action)
+        if keyboard_page()!=page:
+            buttons.clear()
+        return true
+    if key==KEY_TAB or key in KEYS:
+        var step=-1 if key in [KEY_UP,KEY_LEFT] or (key==KEY_TAB and e.shift_pressed) else 1
+        var next=posmod(index+step,buttons.size())
+        if key in KEYS:
+            var origin=buttons[index][0].get_center()
+            var dir=Vector2(KEYS[key])
+            var best=INF
+            for i in buttons.size():
+                var delta=buttons[i][0].get_center()-origin
+                var forward=delta.dot(dir)
+                var side=absf(delta.cross(dir))
+                if forward>0 and forward+side*2<best:
+                    best=forward+side*2
+                    next=i
+        menu_action=actions[next]
+        sound.play("select")
+    return true
+
 func _input(e):
     if e is InputEventKey and e.pressed and not e.echo:
         if e.keycode==KEY_F10 or (e.keycode==KEY_ESCAPE and developer_tools.open()):
+            pending=0
+            tapped.clear()
+            ui_lock=false
             developer_tools.toggle()
             get_viewport().set_input_as_handled()
             return
@@ -426,10 +488,10 @@ func _input(e):
             if item[0].has_point(e.position/2.) and item[1] in TITLE_ACTIONS:
                 title_index=TITLE_ACTIONS.find(item[1])
     if developer_tools.open():
-        if e is InputEventMouse:
-            return
-        if screen!="run" or raid.phase not in ["battle","loot","report"]:
-            return
+        if e is InputEventKey and e.pressed and not e.echo and e.ctrl_pressed and e.keycode==KEY_TAB:
+            developer_tools.switch_tab()
+            get_viewport().set_input_as_handled()
+        return
     if e is InputEventMouseButton and not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
         ui_lock=false
     if not e.is_pressed() or e.is_echo():
@@ -441,45 +503,37 @@ func _input(e):
                 sync_setup()
             elif help:
                 help=false
+            elif lobby_menu:
+                lobby_menu=false
             elif screen=="steam" or raid.phase=="lobby":
                 to_title()
             else:
                 confirm_leave=not confirm_leave
             return
-        if bot_setup_open:
-            return
-        if screen=="steam" and not connecting:
-            if e.keycode==KEY_BACKSPACE:
-                steam_address=steam_address.left(-1)
-            elif e.keycode==KEY_ENTER:
-                start_steam(false)
-            elif e.ctrl_pressed and e.keycode==KEY_V:
-                steam_address=DisplayServer.clipboard_get().strip_edges().left(19)
-            elif e.unicode in range(48,58):
-                steam_address=(steam_address+String.chr(e.unicode)).left(19)
-            return
-        if e.keycode==KEY_F1:
+        if e.keycode==KEY_F1 and not bot_setup_open and not confirm_leave:
             help=not help
             return
         if e.keycode==KEY_M:
             sound.enabled=not sound.enabled
             return
+        if navigate_menu(e):
+            return
         if screen=="title" and not help:
-            if e.keycode in [KEY_UP,KEY_DOWN]:
-                title_index=posmod(title_index+(1 if e.keycode==KEY_DOWN else -1),3)
+            if e.keycode in [KEY_UP,KEY_DOWN,KEY_TAB]:
+                title_index=posmod(title_index+(-1 if e.keycode==KEY_UP or e.shift_pressed else 1),3)
                 sound.play("select")
-            elif e.keycode in [KEY_ENTER,KEY_Z]:
+            elif e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_Z]:
                 activate(TITLE_ACTIONS[title_index])
             return
         if screen=="run" and raid.phase=="report" and not help and not confirm_leave:
-            if e.keycode in [KEY_ENTER,KEY_Z]:
+            if e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_Z]:
                 activate("depart")
                 return
         if screen=="run" and raid.phase not in ["battle","loot","report"] and not help and not confirm_leave:
             if raid.phase=="lobby":
                 if e.physical_keycode in KEYS:
                     push_direction(e.physical_keycode)
-                elif e.keycode in [KEY_ENTER,KEY_Z]:
+                elif e.keycode in [KEY_ENTER,KEY_KP_ENTER,KEY_Z]:
                     var player=raid.party[me]
                     var near=Raid.shrine(player.cell)
                     if player.ready or player.cell.y==2 or e.keycode==KEY_ENTER:
@@ -496,6 +550,8 @@ func _input(e):
         for item in buttons:
             if item[0].has_point(e.position/2.0):
                 ui_lock=true
+                if item[1]=="ready" or item[1].begins_with("role"):
+                    lobby_menu=false
                 activate(item[1])
                 return
     if screen!="run" or help or confirm_leave:
@@ -540,7 +596,7 @@ func _physics_process(dt):
         return
     sync_left-=dt
     var command=[Vector2i.ZERO,0,[]]
-    if raid.phase in ["lobby","battle","loot","report"] and not (confirm_leave or help or ui_lock or bot_setup_open or (raid.phase=="lobby" and developer_tools.open())):
+    if raid.phase in ["lobby","battle","loot","report"] and not (confirm_leave or help or ui_lock or bot_setup_open or lobby_menu or developer_tools.open()):
         command=controls()
     if me!=1:
         advance_flight(dt)
@@ -550,7 +606,7 @@ func _physics_process(dt):
         pending=0
         tapped=[]
         return
-    if not net and (confirm_leave or help):
+    if not net and (confirm_leave or help or developer_tools.open()):
         return
     if raid.phase=="lobby" and raid.prepared() and not bot_setup_open:
         begin_run(chosen)

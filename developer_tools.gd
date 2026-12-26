@@ -25,6 +25,7 @@ const CHANNELS=[
 var file_path=SETTINGS_PATH
 var game
 var config=ConfigFile.new()
+var tabs:TabContainer
 var panel:PanelContainer
 var save_timer:Timer
 var status:Label
@@ -50,9 +51,15 @@ func open():
 
 func toggle():
     panel.visible=not panel.visible
-    if not panel.visible:
+    if panel.visible:
+        tabs.get_tab_bar().grab_focus()
+    else:
         game.sound.stop_preview()
         save_overrides()
+
+func switch_tab():
+    tabs.current_tab=1-tabs.current_tab
+    tabs.get_tab_bar().grab_focus()
 
 func save_overrides():
     if is_instance_valid(save_timer):
@@ -90,12 +97,13 @@ func text_label(text_value,size=16):
 func make_button(text_value,action):
     var button=Button.new()
     button.text=text_value
-    button.focus_mode=Control.FOCUS_NONE
+    button.focus_mode=Control.FOCUS_ALL
     button.pressed.connect(action)
     return button
 
 func make_list(tabs, tab_title):
     var scroll=ScrollContainer.new()
+    scroll.follow_focus=true
     scroll.name=tab_title
     scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
     tabs.add_child(scroll)
@@ -131,10 +139,10 @@ func build_panel():
     heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     title.add_child(heading)
     title.add_child(make_button("닫기 · F10",toggle))
-    var description=text_label(AI_NOTE,14)
+    var description=text_label("Ctrl+Tab 탭 전환   ·   Tab 이동   ·   ← → 조절\n"+AI_NOTE,14)
     description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
     layout.add_child(description)
-    var tabs=TabContainer.new()
+    tabs=TabContainer.new()
     tabs.size_flags_vertical=Control.SIZE_EXPAND_FILL
     tabs.custom_minimum_size.y=380
     layout.add_child(tabs)
@@ -144,7 +152,7 @@ func build_panel():
         var default_value=Defaults.MOVEMENT[id]
         add_slider(motion,spec[1],spec[2],spec[3],spec[4],config.get_value("movement",id,default_value), "칸" if id=="buffer" else "초",set_motion.bind(id))
     var curve=OptionButton.new()
-    curve.focus_mode=Control.FOCUS_NONE
+    curve.focus_mode=Control.FOCUS_ALL
     for title_value in ["일정한 속도","출발·도착 완만","끝에서 감속"]:
         curve.add_item(title_value)
     motion.add_child(text_label("이동 보간 곡선"))
@@ -169,7 +177,7 @@ func add_sound_choice(parent,label,items,index,on_select,key):
     title.custom_minimum_size.x=110
     row.add_child(title)
     var selector=OptionButton.new()
-    selector.focus_mode=Control.FOCUS_NONE
+    selector.focus_mode=Control.FOCUS_ALL
     selector.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     row.add_child(selector)
     for item in items:
@@ -188,7 +196,7 @@ func add_slider(parent,title_text,minimum,maximum,step,current,unit,callback,lis
     slider.max_value=maximum
     slider.step=step
     slider.value=float(current)
-    slider.focus_mode=Control.FOCUS_NONE
+    slider.focus_mode=Control.FOCUS_ALL
     slider.size_flags_horizontal=Control.SIZE_EXPAND_FILL
     line.add_child(slider)
     var value_label=text_label("",15)

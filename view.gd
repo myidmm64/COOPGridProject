@@ -56,6 +56,44 @@ var shake=0.0
 var anim=0.0
 var freeze=0.0
 var buttons=[]
+var menu_action=""
+var menu_page=""
+var lobby_menu=false
+
+func keyboard_page():
+	if bot_setup_open:
+		return "bots"
+	if help:
+		return "help"
+	if confirm_leave:
+		return "confirm"
+	if screen=="steam":
+		return "connecting" if connecting else "steam"
+	if screen=="run":
+		if raid.phase=="lobby" and lobby_menu:
+			return "settings"
+		if raid.phase in ["victory","defeat"]:
+			return raid.phase
+	return ""
+
+func focus_menu():
+	var page=keyboard_page()
+	var actions=buttons.map(func(b):return b[1])
+	if page!=menu_page or not actions.has(menu_action):
+		menu_page=page
+		var defaults={"steam":"steam_host","confirm":"resume","defeat":"retry","victory":"regroup","bots":"bot_done"}
+		menu_action=defaults.get(page,"")
+		if not actions.has(menu_action):
+			menu_action=actions.front() if not actions.is_empty() else ""
+	if page=="":
+		return
+	for item in buttons:
+		if item[1]==menu_action:
+			var rect=item[0]
+			draw_rect(rect.grow(2),GOLD,false,2)
+			spark(Vector2(rect.position.x+6,rect.get_center().y),GOLD,2)
+			break
+
 const PORTRAITS=preload("res://sprites/portraits.png")
 var font=FontFile.new()
 
@@ -266,7 +304,7 @@ func steam_screen():
 	center(390,242,steam_address if steam_address!="" else "Steam 로비 ID 붙여넣기",MILK if steam_address!="" else PALE,11)
 	if not connecting:
 		button(516,235,82,32,"참가","steam_join")
-	center(434,287,message.left(37),GOLD,10)
+	center(434,287,message.left(37) if message!="" else "↑ ↓ 선택   ·   Enter 결정   ·   Ctrl+V 로비 ID",GOLD,10)
 
 func room_floor(lobby_mode,opacity=1.):
 	var own=raid.party[me]
@@ -359,15 +397,15 @@ func lobby():
 	text_at(67,304,Raid.ROLES[role]+"   ·   "+Raid.SKILLS[role][0],CLASS[role],13)
 	text_at(67,324,Raid.SKILL_INFO[role][0],MILK,10)
 	text_at(67,339,Raid.SKILL_INFO[role][1],PALE,10)
-	var hint="위쪽 칸에서 Z로 직업 선택"
+	var hint="윗줄 Z 직업  ·  Tab 메뉴"
 	if own.ready:
 		hint="파티 대기 중   ·   Z 취소"
 	elif near>=0:
 		hint="Z   "+Raid.ROLES[near]+" 선택"
 	elif own.cell.y==2:
 		hint="Z   원정 준비"
-	center(316,308,hint,GOLD,11)
-	center(316,330,message.left(17) if message!="" else "1 – 4  직업 변경",PALE,10)
+	center(316,308,"방향키 선택  ·  Z 결정" if lobby_menu else hint,GOLD,11)
+	center(316,330,"Esc  그리드로" if lobby_menu else (message.left(17) if message!="" else "1 – 4 직업   ·   Tab 메뉴"),PALE,10)
 	var color=GREEN if own.ready else GOLD
 	panel(424,308,188,41,INK.lerp(color,.1),color)
 	center(518,312,("준비 취소" if own.ready else "원정 준비")+"    %d / %d"%[count,raid.party.size()+bots.size()],color,13)
@@ -405,6 +443,8 @@ func bot_setup():
 		button(220,y+6,159,25,"직업  "+role_name+"  ›","bot_role_"+str(index))
 		button(389,y+6,126,25,"AI  "+BOT_LEVELS[bot_levels[index]]+"  ›","bot_level_"+str(index))
 	button(222,271,196,28,"완료","bot_done",true)
+	center(162,277,"Tab 이동",PALE,10)
+	center(476,277,"Z 변경",PALE,10)
 
 func guide():
 	buttons.clear()
@@ -843,10 +883,11 @@ func victory_screen():
 		var at=Vector2(201+79*i,220)
 		sprite(art.spells[Raid.LOOT_ICONS[i]],at,.5)
 		center(at.x,at.y+15,"×%d"%own.items[i],GOLD,11)
+	center(320,249,"← → 선택   ·   Z / Enter 결정",PALE,10)
 	var regroup=me==1
 	button(106,270,190,29,"타이틀","leave")
 	if regroup:
-		button(301,270,229,29,"온실로   ENTER","regroup",true)
+		button(301,270,229,29,"온실로","regroup",true)
 
 const LOOT_COLORS=[Color("fbd083"),Color("c8abff"),Color("89dcff"),Color("ff9b98")]
 
@@ -877,10 +918,11 @@ func defeat_scene():
 	box(0,0,640,360,Color("100f2080"))
 	damage_strip()
 	center(320,128,"원정대 전멸",RED,23)
+	center(320,163,"← → 선택   ·   Z / Enter 결정",MILK,11)
 	button(98,186,115,31,"타이틀","leave")
 	if me==1:
 		button(223,186,115,31,"온실","regroup")
-		button(348,186,195,31,"재도전   ENTER","retry",true)
+		button(348,186,195,31,"재도전","retry",true)
 	else:
 		center(406,193,"방장 선택 대기",BLUE)
 
@@ -1085,3 +1127,4 @@ func _draw():
 		bot_setup()
 	elif help:
 		guide()
+	focus_menu()
