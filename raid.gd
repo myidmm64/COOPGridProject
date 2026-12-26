@@ -19,20 +19,19 @@ const MAX_HP=120
 const SHOT_POWER=12
 const STEP=.20
 const GLIDE=STEP
-const TRAVEL_TIME=1.55
+const TRAVEL_TIME=1.12
 const INPUT_BUFFER=2
 const MAX_INPUT_BUFFER=6
 var step_interval=STEP
 var glide_duration=GLIDE
 var buffer_slots=INPUT_BUFFER
 var motion_curve=0
-const INTRO=1.9
-const CLEAR_TIME=1.65
-const LOOT_TIME=8.
+const CLEAR_TIME=1.15
 const REPORT_TIME=1.0
-const LOOT_CELLS=[Vector2i(3,0),Vector2i(7,4),Vector2i(7,0),Vector2i(3,4)]
+const ROOM=Rect2i(0,0,12,3)
+const LOOT_CELLS=[Vector2i(1,1),Vector2i(4,1),Vector2i(7,1),Vector2i(10,1)]
 const LOOT_NAMES=["별빛 배지","영창의 구슬","반격의 고리","수호의 잎"]
-const LOOT_DESCRIPTIONS=["다음 전투 시작 게이지 +10","적중 게이지 +0.15","카운터 재사용 -0.25초","최대 체력 +5"]
+const LOOT_DESCRIPTIONS=["시작 게이지 +10","적중 게이지 +0.15","카운터 재사용 -0.25초","최대 체력 +5"]
 const LOOT_ICONS=[10,6,8,12]
 const RESCUE_TIME=2.4
 const COUNTER_COOLDOWN=5.
@@ -59,7 +58,8 @@ static func point(cell):
 
 func add_player(id,role,display_name=""):
     var label=display_name.strip_edges().replace("\n"," ").replace("\r"," ").left(20)
-    party[id]={"garden":garden_spawn(party.size()),"name":label,"role":role,"peer":id,"slot":party.size(),"bot_level":1,"ready":id<0,"total":0,"counters":0,"rescues":0}
+    party[id]={"name":label,"role":role,"peer":id,"slot":party.size(),"bot_level":1,"ready":id<0,"total":0,"counters":0,"rescues":0}
+    reset_garden(party[id])
 
 func add_bots(count: int, roles: Array=[], levels: Array=[]):
     var used_roles=[]
@@ -80,20 +80,32 @@ func add_bots(count: int, roles: Array=[], levels: Array=[]):
         used_roles.append(role)
         party[id].bot_level=clampi(int(levels[slot]),0,2) if slot<levels.size() else 1
 
-static func garden_spawn(slot):
-    return Vector2(107+94*slot,244)
+static func room_point(cell):
+    return Vector2(56+48*cell.x,169+48*cell.y)*1.5
 
-static func shrine(pos):
-    for i in 4:
-        if pos.distance_to(Vector2(107+94*i,177))<40:
-            return i
-    return -1
+static func garden_spawn(slot):
+    return Vector2i(1+3*slot,1)
+
+static func shrine(cell):
+    return floori(cell.x/3.) if cell.y==0 else -1
+
+func reset_garden(p):
+    p.cell=garden_spawn(p.slot)
+    p.queued=[]
+    p.pos=room_point(p.cell)
+    p.walk=0.
+    p.moving=false
+    p.delay=0.
+    p.face=1
+    p.aim=Vector2.RIGHT
 
 func garden_step(dt,commands):
     for p in party.values():
-        var dir=commands.get(p.peer,[Vector2i.ZERO])[0]
-        if not p.ready:
-            p.garden=(p.garden+Vector2(dir)*dt*164.).clamp(Vector2(52,178),Vector2(581,271))
+        var cmd=commands.get(p.peer,[Vector2i.ZERO,0,[]])
+        if p.ready:
+            p.queued.clear()
+            cmd=[Vector2i.ZERO,0,[]]
+        move_actor(p,dt,cmd)
 
 func configure(id,role,ready):
     if phase!="lobby" or not party.has(id) or role<0 or role>=ROLES.size():
@@ -117,7 +129,7 @@ func regroup():
     var slot=0
     for p in party.values():
         p.slot=slot
-        p.garden=garden_spawn(slot)
+        reset_garden(p)
         p.ready=false
         slot+=1
 
@@ -137,7 +149,7 @@ func retry():
     enter_fight()
 
 func vote(id,round_id,consent):
-    if phase=="report" and round_id==run.round and party.has(id) and id>0:
+    if phase=="report" and timer<=.55 and round_id==run.round and party.has(id) and id>0:
         party[id].depart=consent
 
 func unanimous():
@@ -155,10 +167,15 @@ func continue_raid():
         p.total+=p.damage
         p.counters+=p.blocks
         p.rescues+=p.saves
-    phase="travel"
-    timer=TRAVEL_TIME
+    var start_positions={}
+    for p in party.values():
+        start_positions[p.peer]=p.pos
+    var previous=stage
+    enter_fight(true)
+    run.departure=start_positions
+    run.previous=previous
 
-func enter_fight():
+func enter_fight(travelling=false):
     stage=(run.first+run.leg)%BOSS_COUNT
     run.round+=1
     run.holes=[]
@@ -166,8 +183,8 @@ func enter_fight():
     run.loot=[]
     run.awards={}
     run.refresh=6.
-    phase="intro"
-    timer=INTRO
+    phase="travel" if travelling else "battle"
+    timer=TRAVEL_TIME if travelling else 0.
     clock=0.
     pattern_index=0
     core_index=0
@@ -176,6 +193,8 @@ func enter_fight():
     bullets.clear()
     effects.clear()
     clear_audio()
+    if not travelling:
+        event("roll")
     for c in Grid.tiles(stage):
         zones[c]=rng.randi_range(1,6)
         run.rolling[c]=.52+.014*(c.x+c.y)
@@ -189,6 +208,8 @@ func enter_fight():
             cell=Mechanics.nearest(zones.keys(),cell)
         var items=p.get("items",[0,0,0,0])
         var max_hp=MAX_HP+5*items[3]
+        p.erase("pick")
+        p.erase("depart")
         p.merge({"energy":10.*items[0],"damage":0,"blocks":0,"saves":0,"delay":0.,"cell":cell,"pos":point(cell),"from":point(cell),"walk":0.,
             "hp":max_hp,"max":max_hp,"cd":[0.,0.,0.,0.],"roll":0.,"cast":0.,"flash":0.,"cutin":0.,
             "moving":false,"aim":point(cell).direction_to(CENTER),"face":1 if cell.x<Grid.CENTER.x else -1,
@@ -233,8 +254,8 @@ func event(kind):
 
 
 const SKILL_INFO=[
-    ["2칸 이내 기본 탄 피해 +3","짧은 탄도와 무력화 강타"],
-    ["5칸 이상 기본 탄 피해 +3","빠른 탄속과 18발 연사"],
+    ["2칸 이내 기본 탄 피해 15","짧은 탄도와 무력화 강타"],
+    ["5칸 이상 기본 탄 피해 15","빠른 탄속과 18발 연사"],
     ["4 이상 눈금은 기본 탄 강화","Z를 쓰면 주변 소모 칸 복원"],
     ["동료 곁에서 적중 충전량 증가","Z로 6초간 파티 피해 +8%"]]
 const CAST_SOUND=["ult","volley","nova","chorus"]
@@ -248,6 +269,8 @@ func chase(cell,goal):
     return best
 
 func can_enter(c):
+    if phase=="lobby":
+        return ROOM.has_point(c)
     return zones.has(c) and boss.cell!=c
 
 func fracture():
@@ -507,6 +530,21 @@ func player_step(p,dt,cmd):
             buttons|=2
         if phase=="battle" and p.energy>=100:
             buttons|=8
+    move_actor(p,dt,cmd)
+    if phase=="battle" and buttons&2:
+        counter(p)
+    if phase=="battle" and buttons&8:
+        skill(p)
+    if phase=="loot":
+        var option=selectable_loot(p.cell)
+        if bot and option==run.loot[p.slot].id:
+            p.pick=option
+        elif not bot and buttons&4 and option>=0:
+            p.pick=-1 if p.pick==option else option
+            private_sound(p.peer,"select")
+
+func move_actor(p,dt,cmd):
+    var bot=p.peer<0 and phase!="lobby"
     p.delay=maxf(0,p.delay-dt)
     if not bot:
         var presses=cmd[2] if cmd[2] is Array else [cmd[2]]
@@ -534,10 +572,6 @@ func player_step(p,dt,cmd):
             if phase=="battle":
                 arrive(p)
             p.aim=Vector2(dir)
-    if phase=="battle" and buttons&2:
-        counter(p)
-    if phase=="battle" and buttons&8:
-        skill(p)
     if p.moving:
         p.walk+=dt
         var duration=GLIDE if bot else glide_duration
@@ -546,7 +580,8 @@ func player_step(p,dt,cmd):
             match motion_curve:
                 1: t=smoothstep(0.,1.,t)
                 2: t=1.-pow(1.-t,2.)
-        p.pos=p.from.lerp(point(p.cell),t)
+        var target=point(p.cell) if phase=="battle" else room_point(p.cell)
+        p.pos=p.from.lerp(target,t)
         p.moving=p.walk<duration
     # Follow the visible boss, including when only the boss moves.
     # Keep the last side on vertical alignment, ignoring subpixel lerp noise.
@@ -556,7 +591,8 @@ func player_step(p,dt,cmd):
 
 func selectable_loot(cell):
     for item in run.loot:
-        if Grid.distance(cell,item.cell)==1:
+        var d=(cell-item.cell).abs()
+        if maxi(d.x,d.y)==1:
             return item.id
     return -1
 
@@ -568,7 +604,7 @@ func bot_move(p):
     if run.loot.is_empty():
         return Vector2i.ZERO
     var target=run.loot[p.slot%run.loot.size()].cell
-    if Grid.distance(p.cell,target)==1:
+    if selectable_loot(p.cell)==run.loot[p.slot].id:
         return Vector2i.ZERO
     var choices=[]
     for direction in Grid.DIR:
@@ -579,21 +615,31 @@ func bot_move(p):
 
 func reveal_loot():
     phase="loot"
-    timer=LOOT_TIME
+    timer=0.
     boss.cell=Vector2i(-1,-1)
     Mechanics.rest(boss,0.)
     boss.impact=[]
     boss.slam=0.
-    for c in run.holes:
-        zones[c]=0
     run.holes=[]
     run.loot=[]
     run.awards={}
-    for c in zones:
-        zones[c]=0
+    zones.clear()
+    for x in ROOM.size.x:
+        for y in ROOM.size.y:
+            var c=Vector2i(x,y)
+            if c not in LOOT_CELLS:
+                zones[c]=0
     for i in LOOT_CELLS.size():
         run.loot.append({"id":(stage+i)%LOOT_NAMES.size(),"cell":LOOT_CELLS[i]})
     for p in party.values():
+        p.pick=-1
+        p.cast=0.
+        p.cutin=0.
+        p.flash=0.
+        p.cell=Mechanics.nearest(zones.keys(),Vector2i(p.cell.x,clampi(p.cell.y-1,0,2)))
+        p.from=p.pos
+        p.walk=0.
+        p.moving=true
         p.hp=maxi(1,p.hp)
         p.queued.clear()
         p.delay=0.
@@ -602,7 +648,7 @@ func award_loot():
     var remaining=run.loot.map(func(item):return item.id)
     var waiting=party.keys()
     for item in run.loot:
-        var votes=waiting.filter(func(id):return selectable_loot(party[id].cell)==item.id)
+        var votes=waiting.filter(func(id):return party[id].pick==item.id)
         if not votes.is_empty():
             var winner=votes[rng.randi_range(0,votes.size()-1)]
             run.awards[winner]=item.id
@@ -617,6 +663,8 @@ func award_loot():
         actor.items[run.awards[id]]+=1
         actor.depart=id<0
         actor.queued.clear()
+    for c in LOOT_CELLS:
+        zones[c]=0
     event("select")
     phase="report"
     timer=REPORT_TIME
@@ -628,8 +676,8 @@ func step(dt,commands):
     if phase=="loot":
         for p in party.values():
             player_step(p,dt,commands.get(p.peer,[Vector2i.ZERO,0,[]]))
-        timer-=dt
-        if timer<=0.:
+        timer=minf(1.,timer+dt)
+        if party.values().all(func(p):return p.pick>=0):
             award_loot()
         return
     if phase=="report":
@@ -642,11 +690,8 @@ func step(dt,commands):
     if phase=="travel":
         timer-=dt
         if timer<=0.:
-            enter_fight()
-        return
-    if phase=="intro":
-        timer-=dt
-        if timer<=0:
+            run.erase("departure")
+            run.erase("previous")
             phase="battle"
             event("roll")
         return

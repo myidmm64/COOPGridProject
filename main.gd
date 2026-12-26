@@ -8,6 +8,10 @@ var net:MultiplayerPeer
 var input_by_id={}
 var pending=0
 var sync_left=0.0
+const PART_SIZE=1024
+var frame_id=0
+var received_id=-1
+var fragments={}
 var connection_timer=0.0
 var ui_lock=false
 var dirty=true
@@ -47,6 +51,7 @@ func to_title():
     input_by_id.clear()
     me=1
     screen="title"
+    title_index=0
     last_dir=Vector2i.ZERO
     help=false
     tapped=[]
@@ -93,6 +98,8 @@ func steam_invite_received(id, _friend):
     message="Steam 초대를 받았습니다. 참가 버튼을 누르세요."
 
 func steam_connected(peer: MultiplayerPeer, hosting: bool):
+    received_id=-1
+    fragments.clear()
     net=peer
     if hosting:
         raid.stage=chosen
@@ -133,6 +140,7 @@ func left(id):
         var i=0
         for p in raid.party.values():
             p.slot=i
+            raid.reset_garden(p)
             i+=1
     dirty=true
 
@@ -150,7 +158,41 @@ func register(role:int):
     sync_setup()
     dirty=true
 
-@rpc("authority","call_remote","unreliable_ordered",1)
+# Keep gameplay snapshots below the transport packet limit. Lost parts
+# expire without blocking newer frames or reliable votes and sound cues.
+func send_frame():
+    var data=var_to_bytes(raid.state()).compress(FileAccess.COMPRESSION_DEFLATE)
+    frame_id+=1
+    var count=ceili(float(data.size())/PART_SIZE)
+    for i in count:
+        frame_part.rpc(frame_id,i,count,data.slice(i*PART_SIZE,(i+1)*PART_SIZE))
+
+@rpc("authority","call_remote","unreliable",1)
+func frame_part(serial:int,index:int,count:int,data:PackedByteArray):
+    if me==1 or serial<=received_id or count<1 or count>256 or index<0 or index>=count or data.size()>PART_SIZE:
+        return
+    if not fragments.has(serial):
+        for previous in fragments.keys():
+            if previous<serial-2:
+                fragments.erase(previous)
+            elif previous>serial+2:
+                return
+        fragments[serial]={}
+    var pieces=fragments[serial]
+    pieces[index]=data
+    if pieces.size()!=count:
+        return
+    var packet=PackedByteArray()
+    for i in count:
+        if not pieces.has(i):
+            return
+        packet.append_array(pieces[i])
+    received_id=serial
+    for previous in fragments.keys():
+        if previous<=serial:
+            fragments.erase(previous)
+    receive_frame(packet)
+
 func receive_frame(data:PackedByteArray):
     if me==1:
         return
@@ -218,7 +260,7 @@ func command_remote(round_id:int,move:Vector2i,bits:int,presses:Array):
             if buffered.size()>=Raid.MAX_INPUT_BUFFER:
                 buffered.pop_back()
             buffered.append(dir)
-    input_by_id[id]=[move,previous[1]|(bits&10),buffered]
+    input_by_id[id]=[move,previous[1]|(bits&14),buffered]
 
 @rpc("any_peer","call_remote","reliable")
 func lobby_remote(role:int,ready:bool):
@@ -331,7 +373,7 @@ func activate(action):
                 DisplayServer.clipboard_set(str(steam_room.lobby_id))
                 message="Steam 로비 ID를 복사했습니다."
             "depart":
-                if raid.phase=="report":
+                if raid.phase=="report" and raid.timer<=.55:
                     var consent=not raid.party[me].depart
                     if me==1:
                         raid.vote(me,raid.run.round,consent)
@@ -346,6 +388,7 @@ func activate(action):
             "regroup":
                 if me==1 and raid.phase in ["victory","defeat"]:
                     raid.regroup()
+                    input_by_id.clear()
                     sync_setup()
                     if net:
                         net.refuse_new_connections=false
@@ -378,6 +421,10 @@ func _input(e):
             developer_tools.toggle()
             get_viewport().set_input_as_handled()
             return
+    if e is InputEventMouseMotion and screen=="title" and not help:
+        for item in buttons:
+            if item[0].has_point(e.position/2.) and item[1] in TITLE_ACTIONS:
+                title_index=TITLE_ACTIONS.find(item[1])
     if developer_tools.open():
         if e is InputEventMouse:
             return
@@ -418,19 +465,24 @@ func _input(e):
             sound.enabled=not sound.enabled
             return
         if screen=="title" and not help:
-            if e.keycode in [KEY_ENTER,KEY_Z]:
-                solo()
+            if e.keycode in [KEY_UP,KEY_DOWN]:
+                title_index=posmod(title_index+(1 if e.keycode==KEY_DOWN else -1),3)
+                sound.play("select")
+            elif e.keycode in [KEY_ENTER,KEY_Z]:
+                activate(TITLE_ACTIONS[title_index])
             return
         if screen=="run" and raid.phase=="report" and not help and not confirm_leave:
-            if e.keycode in [KEY_ENTER,KEY_Z] and not Input.is_key_pressed(KEY_TAB):
+            if e.keycode in [KEY_ENTER,KEY_Z]:
                 activate("depart")
                 return
         if screen=="run" and raid.phase not in ["battle","loot","report"] and not help and not confirm_leave:
             if raid.phase=="lobby":
-                if e.keycode in [KEY_ENTER,KEY_Z]:
+                if e.physical_keycode in KEYS:
+                    push_direction(e.physical_keycode)
+                elif e.keycode in [KEY_ENTER,KEY_Z]:
                     var player=raid.party[me]
-                    var near=Raid.shrine(player.garden)
-                    if player.ready or player.garden.x>=463 or e.keycode==KEY_ENTER:
+                    var near=Raid.shrine(player.cell)
+                    if player.ready or player.cell.y==2 or e.keycode==KEY_ENTER:
                         activate("ready")
                     elif near>=0:
                         activate("role"+str(near))
@@ -452,14 +504,17 @@ func _input(e):
         return
     if e is InputEventKey:
         if e.physical_keycode in KEYS:
-            priority=KEYS[e.physical_keycode]
-            if tapped.size()>=Raid.MAX_INPUT_BUFFER:
-                tapped.pop_back()
-            tapped.append(priority)
+            push_direction(e.physical_keycode)
         elif e.physical_keycode==KEY_Z:
-            pending|=8
+            pending|=4 if raid.phase=="loot" else 8
         elif e.physical_keycode==KEY_X:
             pending|=2
+
+func push_direction(key):
+    priority=KEYS[key]
+    if tapped.size()>=Raid.MAX_INPUT_BUFFER:
+        tapped.pop_back()
+    tapped.append(priority)
 
 func impact(key):
     sound.play(key)
@@ -472,7 +527,7 @@ func _process(_dt):
     steam_room.poll()
 
 func _physics_process(dt):
-    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["intro","battle","clear","loot","report","travel"] else 2)
+    sound.select_score(raid.stage%2 if screen=="run" and raid.phase in ["battle","clear","loot","report","travel"] else 2)
     anim+=dt
     shake=maxf(0,shake-32*dt)
     queue_redraw()
@@ -514,7 +569,7 @@ func _physics_process(dt):
             cmd[2]=[]
         if previous!=raid.phase:
             buttons.clear()
-            if raid.phase=="intro":
+            if raid.phase=="battle":
                 pilots.clear()
             dirty=true
             input_by_id.clear()
@@ -522,4 +577,4 @@ func _physics_process(dt):
     if net and (dirty or sync_left<=0):
         sync_left=SEND_INTERVAL
         dirty=false
-        receive_frame.rpc(var_to_bytes(raid.state()).compress(FileAccess.COMPRESSION_DEFLATE))
+        send_frame()

@@ -13,7 +13,6 @@ func check_motion():
     var r=Raid.new()
     r.add_player(1,0)
     r.start(0)
-    r.step(2.,{})
     var p=r.party[1]
     r.player_step(p,DT,[Vector2i.ZERO,0,[Vector2i.RIGHT]])
     assert(p.cell==Vector2i(3,2) and p.pos!=Raid.point(p.cell))

@@ -20,14 +20,17 @@ func _initialize():
     var q=r.party[25]
     var c=Vector2i(3,2)
     check(not r.prepared(),"pending")
+    r.step(DT,{1:[Vector2i.ZERO,0,[Vector2i.UP]]})
+    check(p.cell==Vector2i(1,0) and Raid.shrine(p.cell)==0 and p.pos!=Raid.room_point(p.cell),"lobby grid input")
+    r.step(1.,{1:[Vector2i.UP,0,[]]})
+    check(p.cell==Vector2i(1,0) and p.pos==Raid.room_point(p.cell),"lobby boundaries")
     r.configure(1,0,true)
     r.configure(25,3,true)
     check(r.prepared() and q.role==3,"ready")
     r.configure(25,2,true)
     for k in 7:
         r.start(0)
-        check(r.phase=="intro","boss intro")
-        r.step(2.,{})
+        check(r.phase=="battle","start immediately")
         r.zones[c]=k
         r.step(DT,{1:[Vector2i.ZERO,0,Vector2i.RIGHT]})
         check(p.cell==c and p.pos!=Raid.point(c),"instant step")
@@ -61,8 +64,26 @@ func _initialize():
     check(r.phase=="clear","clear animation")
     r.step(3.,{})
     check(r.phase=="loot" and r.stage==0,"post-boss loot")
-    r.step(Raid.LOOT_TIME+.01,{})
+    r.step(600.,{})
+    check(r.phase=="loot","unlimited loot")
+    for item in r.run.loot:
+        for dx in range(-1,2):
+            for dy in range(-1,2):
+                if dx==0 and dy==0:
+                    continue
+                var tile=item.cell+Vector2i(dx,dy)
+                check(r.can_enter(tile) and r.selectable_loot(tile)==item.id,"eight neighbors")
+    p.cell=Vector2i(0,0)
+    q.cell=Vector2i(2,2)
+    r.step(DT,{1:[Vector2i.ZERO,4,[]]})
+    check(p.pick==0 and q.pick==-1,"explicit selection")
+    r.step(DT,{1:[Vector2i.ZERO,4,[]]})
+    check(p.pick==-1,"cancel selection")
+    r.step(DT,{1:[Vector2i.ZERO,4,[]],25:[Vector2i.ZERO,4,[]]})
+    check(r.run.awards.values().has(0) and r.run.awards[1]!=r.run.awards[25],"lottery")
     check(r.phase=="report" and r.run.awards.size()==2,"report and one loot per player")
+    r.vote(1,r.run.round,true)
+    check(not p.depart,"ignore accidental double tap")
     r.step(Raid.REPORT_TIME+.01,{})
     check(r.phase=="report","no timeout")
     r.vote(1,r.run.round,true)
@@ -75,10 +96,9 @@ func _initialize():
     check(r.phase=="report","withdraw vote")
     r.vote(1,r.run.round,true)
     r.step(DT,{})
-    check(r.phase=="travel","stage travel before intro")
+    check(r.phase=="travel","travel before fight")
     r.step(Raid.TRAVEL_TIME+.01,{})
-    check(r.phase=="intro" and r.stage==1 and p.counters==1 and p.damage==0,"continue resets encounter stats")
-    r.step(2.,{})
+    check(r.phase=="battle" and r.stage==1 and p.counters==1 and p.damage==0,"continue resets encounter stats")
     p.hp=0
     q.hp=0
     r.step(DT,{})
@@ -89,6 +109,22 @@ func _initialize():
     var wire=var_to_bytes(r.state()).compress(FileAccess.COMPRESSION_DEFLATE)
     clone.read_state(bytes_to_var(wire.decompress_dynamic(262144,FileAccess.COMPRESSION_DEFLATE)))
     check(clone.state()==r.state(),"state sync")
+    r=Raid.new()
+    r.add_player(1,0)
+    r.add_player(2,1)
+    r.start(2)
+    r.reveal_loot()
+    var host=r.party[1]
+    host.cell=Vector2i(1,0)
+    r.step(.02,{1:[Vector2i.ZERO,4,[]]})
+    host.cell=Vector2i(4,0)
+    r.step(10.,{})
+    check(host.pick==2,"choice held after moving")
+    r.step(.02,{1:[Vector2i.ZERO,4,[]]})
+    check(host.pick==3,"reselect item")
+    r.party.erase(2)
+    r.step(DT,{})
+    check(r.phase=="report" and host.items[3]==1,"disconnected players do not block rewards")
     r=Raid.new()
     r.rng.seed=32
     r.add_bots(4,[0,1,2,3],[2,2,2,2])

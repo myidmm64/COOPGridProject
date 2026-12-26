@@ -17,7 +17,6 @@ func _initialize():
         var r=Raid.new()
         r.add_player(1,role)
         r.start(0)
-        r.step(2.,{})
         var p=r.party[1]
         var pilot=Flight.new()
         var index=0
@@ -67,7 +66,6 @@ func _initialize():
     raid.add_player(22,1)
     raid.add_player(-3,2)
     raid.start(0)
-    raid.step(2.,{})
     verify(raid.events==["roll"],"one opening roll")
     raid.clear_audio()
     raid.restore()
